@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -298,6 +299,7 @@ fun KairoApp(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .then(if (!showBottomBar) Modifier.navigationBarsPadding() else Modifier)
             ) {
                 when (currentRoute) {
                     is KairoRoute.Today -> {
@@ -731,12 +733,19 @@ fun KairoApp(
                                     )
                                     container.settingsRepository.savePendingPinWidgetPreset(draftJson)
                                     val provider = ComponentName(context, KairoWidgetReceiver::class.java)
-                                    val successIntent = Intent(context, PinWidgetSuccessReceiver::class.java)
+                                    val successIntent = Intent(context, PinWidgetSuccessReceiver::class.java).apply {
+                                        setPackage(context.packageName)
+                                    }
+                                    val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                                    } else {
+                                        PendingIntent.FLAG_UPDATE_CURRENT
+                                    }
                                     val pi = PendingIntent.getBroadcast(
                                         context,
                                         System.currentTimeMillis().toInt(),
                                         successIntent,
-                                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                                        piFlags
                                     )
                                     if (!appWidgetManager.requestPinAppWidget(provider, null, pi)) {
                                         showMessage("Add Kairo from your launcher widget picker")

@@ -71,6 +71,7 @@ import app.kairo.core.notifications.KairoNotificationHelper
 import app.kairo.data.ToggleResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 
 object KairoWidgetKeys {
     val STATE_VERSION = longPreferencesKey("state_version")
@@ -109,7 +110,17 @@ class KairoGlanceWidget : GlanceAppWidget() {
                 WidgetStateMapper.map(appWidgetId, null, null)
             } else {
                 val repo = app.container.habitRepository
-                val config = repo.getWidgetConfig(appWidgetId)
+                var config = repo.getWidgetConfig(appWidgetId)
+                if (config == null) {
+                    val raw = app.container.settingsRepository.consumePendingPinWidgetPreset()
+                    val draft = raw?.let {
+                        runCatching { Json.decodeFromString<PendingPinWidgetDraft>(it) }.getOrNull()
+                    }
+                    if (draft != null && System.currentTimeMillis() - draft.createdAtMillis <= 120_000L) {
+                        config = draft.toWidgetConfig(appWidgetId)
+                        repo.saveWidgetConfig(config)
+                    }
+                }
                 if (config?.widgetMode == WidgetMode.SMART_FOCUS) {
                     val spotlight = WidgetStateMapper.selectSmartFocusHabit(repo.getAllEvaluatedHabits())
                     WidgetStateMapper.map(appWidgetId, config, spotlight)
@@ -193,13 +204,11 @@ class ToggleHabitCompletionAction : ActionCallback {
                 .getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
 
         val cfg = repo.getWidgetConfig(appWidgetId)
-        val habitId = parameters[KairoWidgetKeys.PARAM_HABIT_ID]
-            ?: if (cfg?.widgetMode == WidgetMode.SMART_FOCUS) {
-                WidgetStateMapper.selectSmartFocusHabit(repo.getAllEvaluatedHabits())?.habit?.id
-            } else {
-                cfg?.habitId
-            }
-            ?: return
+        val habitId = if (cfg?.widgetMode == WidgetMode.SMART_FOCUS) {
+            WidgetStateMapper.selectSmartFocusHabit(repo.getAllEvaluatedHabits())?.habit?.id
+        } else {
+            parameters[KairoWidgetKeys.PARAM_HABIT_ID] ?: cfg?.habitId
+        } ?: return
 
         when (val result = repo.toggleCompletionFromWidget(habitId)) {
             is ToggleResult.Completed,
@@ -277,7 +286,7 @@ fun KairoGlanceWidgetContent(
         GlanceModifier
     }
 
-    val outerPadding: Dp = if (config.compactMode) 10.dp else 14.dp
+    val outerPadding: Dp = if (config.compactMode || size.height < 95.dp) 10.dp else 14.dp
     val rootModifier = GlanceModifier
         .fillMaxSize()
         .then(radiusModifier)
@@ -362,17 +371,17 @@ private fun CompactHorizontalWidgetLayout(
                     primaryText
                 } else accent,
                 bg = chipBg,
-                size = 32.dp,
-                iconSize = 18.dp
+                size = 28.dp,
+                iconSize = 15.dp
             )
-            Spacer(GlanceModifier.width(8.dp))
+            Spacer(GlanceModifier.width(6.dp))
         }
         Column(modifier = GlanceModifier.defaultWeight()) {
             Text(
                 text = state.habitName,
                 style = TextStyle(
                     color = ColorProvider(primaryText),
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 ),
                 maxLines = 1
@@ -386,14 +395,14 @@ private fun CompactHorizontalWidgetLayout(
                     text = subtitle,
                     style = TextStyle(
                         color = ColorProvider(secondaryText),
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Medium
                     ),
                     maxLines = 1
                 )
             }
         }
-        Spacer(GlanceModifier.width(8.dp))
+        Spacer(GlanceModifier.width(6.dp))
         ActionPillButton(
             state = state,
             accent = accent,
@@ -417,23 +426,25 @@ private fun SmallSquareWidgetLayout(
     onOpenHabitAction: Action
 ) {
     Column(
-        modifier = GlanceModifier.fillMaxSize(),
+        modifier = GlanceModifier.fillMaxSize().clickable(onPrimaryAction),
         verticalAlignment = Alignment.Top
     ) {
         Row(
-            modifier = GlanceModifier.fillMaxWidth().clickable(onOpenHabitAction),
+            modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (state.config.showIcon) {
-                HabitBadgeIcon(
-                    iconName = state.habitIconName,
-                    tint = if (state.isDone && state.config.completedAppearance == CompletedAppearance.FILLED_ACCENT) {
-                        primaryText
-                    } else accent,
-                    bg = chipBg,
-                    size = 32.dp,
-                    iconSize = 18.dp
-                )
+                Box(modifier = GlanceModifier.clickable(onOpenHabitAction)) {
+                    HabitBadgeIcon(
+                        iconName = state.habitIconName,
+                        tint = if (state.isDone && state.config.completedAppearance == CompletedAppearance.FILLED_ACCENT) {
+                            primaryText
+                        } else accent,
+                        bg = chipBg,
+                        size = 32.dp,
+                        iconSize = 18.dp
+                    )
+                }
             }
             Spacer(GlanceModifier.defaultWeight())
             if (state.config.showStreak && !state.isHabitMissing) {
@@ -445,7 +456,7 @@ private fun SmallSquareWidgetLayout(
             }
         }
         Spacer(GlanceModifier.defaultWeight())
-        Column(modifier = GlanceModifier.fillMaxWidth().clickable(onOpenHabitAction)) {
+        Column(modifier = GlanceModifier.fillMaxWidth()) {
             Text(
                 text = state.habitName,
                 style = TextStyle(
@@ -491,27 +502,28 @@ private fun MediumHorizontalWidgetLayout(
     onOpenHabitAction: Action
 ) {
     Row(
-        modifier = GlanceModifier.fillMaxSize(),
+        modifier = GlanceModifier.fillMaxSize().clickable(onPrimaryAction),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
             modifier = GlanceModifier
                 .defaultWeight()
-                .fillMaxHeight()
-                .clickable(onOpenHabitAction),
+                .fillMaxHeight(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (state.config.showIcon) {
-                    HabitBadgeIcon(
-                        iconName = state.habitIconName,
-                        tint = if (state.isDone && state.config.completedAppearance == CompletedAppearance.FILLED_ACCENT) {
-                            primaryText
-                        } else accent,
-                        bg = chipBg,
-                        size = 36.dp,
-                        iconSize = 20.dp
-                    )
+                    Box(modifier = GlanceModifier.clickable(onOpenHabitAction)) {
+                        HabitBadgeIcon(
+                            iconName = state.habitIconName,
+                            tint = if (state.isDone && state.config.completedAppearance == CompletedAppearance.FILLED_ACCENT) {
+                                primaryText
+                            } else accent,
+                            bg = chipBg,
+                            size = 36.dp,
+                            iconSize = 20.dp
+                        )
+                    }
                     Spacer(GlanceModifier.width(10.dp))
                 }
                 Column {
@@ -578,21 +590,23 @@ private fun LargeEditorialWidgetLayout(
     onPrimaryAction: Action,
     onOpenHabitAction: Action
 ) {
-    Column(modifier = GlanceModifier.fillMaxSize()) {
+    Column(modifier = GlanceModifier.fillMaxSize().clickable(onPrimaryAction)) {
         Row(
-            modifier = GlanceModifier.fillMaxWidth().clickable(onOpenHabitAction),
+            modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (state.config.showIcon) {
-                HabitBadgeIcon(
-                    iconName = state.habitIconName,
-                    tint = if (state.isDone && state.config.completedAppearance == CompletedAppearance.FILLED_ACCENT) {
-                        primaryText
-                    } else accent,
-                    bg = chipBg,
-                    size = 42.dp,
-                    iconSize = 22.dp
-                )
+                Box(modifier = GlanceModifier.clickable(onOpenHabitAction)) {
+                    HabitBadgeIcon(
+                        iconName = state.habitIconName,
+                        tint = if (state.isDone && state.config.completedAppearance == CompletedAppearance.FILLED_ACCENT) {
+                            primaryText
+                        } else accent,
+                        bg = chipBg,
+                        size = 42.dp,
+                        iconSize = 22.dp
+                    )
+                }
                 Spacer(GlanceModifier.width(12.dp))
             }
             Column(modifier = GlanceModifier.defaultWeight()) {
@@ -648,7 +662,6 @@ private fun LargeEditorialWidgetLayout(
             Row(
                 modifier = GlanceModifier
                     .fillMaxWidth()
-                    .clickable(onOpenHabitAction)
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -795,7 +808,7 @@ private fun ActionPillButton(
     }
     Box(
         modifier = GlanceModifier
-            .size(if (compact) 48.dp else 64.dp)
+            .size(if (compact) 40.dp else 64.dp)
             .then(radiusMod)
             .background(ColorProvider(btnBg))
             .then(interactionMod),
@@ -805,7 +818,7 @@ private fun ActionPillButton(
             provider = ImageProvider(iconRes),
             contentDescription = null,
             colorFilter = ColorFilter.tint(ColorProvider(btnContent)),
-            modifier = GlanceModifier.size(if (compact) 22.dp else 26.dp)
+            modifier = GlanceModifier.size(if (compact) 20.dp else 26.dp)
         )
     }
 }

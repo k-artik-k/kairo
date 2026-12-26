@@ -118,6 +118,19 @@ object KairoIcons {
         }
     }
 
+    val Close: ImageVector by lazy {
+        strokeIcon("Close") {
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 2.1f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(6.5f, 6.5f); lineTo(17.5f, 17.5f)
+                moveTo(17.5f, 6.5f); lineTo(6.5f, 17.5f)
+            }
+        }
+    }
+
     val Back: ImageVector by lazy {
         strokeIcon("Back") {
             path(

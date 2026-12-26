@@ -141,14 +141,23 @@ fun HabitsScreen(
                 .padding(horizontal = KairoSpacing.screenHorizontal, vertical = KairoSpacing.sm),
             verticalArrangement = Arrangement.spacedBy(KairoSpacing.xs)
         ) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                placeholder = { Text("Search") },
-                leadingIcon = { Icon(KairoIcons.Search, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (evaluatedHabits.size >= 3 || searchQuery.isNotBlank()) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchChange,
+                    placeholder = { Text("Search") },
+                    leadingIcon = { Icon(KairoIcons.Search, contentDescription = null) },
+                    trailingIcon = if (searchQuery.isNotBlank()) {
+                        {
+                            IconButton(onClick = { onSearchChange("") }) {
+                                Icon(KairoIcons.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    } else null,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -404,7 +413,7 @@ private fun HabitLibraryRow(
                         onClick = { menuOpen = false; onDuplicate() }
                     )
                     DropdownMenuItem(
-                        text = { Text("Widget", color = colors.textPrimary) },
+                        text = { Text("Add Widget", color = colors.textPrimary) },
                         onClick = { menuOpen = false; onAddWidgetClick() }
                     )
                     if (state.habit.status == HabitStatus.ACTIVE) {

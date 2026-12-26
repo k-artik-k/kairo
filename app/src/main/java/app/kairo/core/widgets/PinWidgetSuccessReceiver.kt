@@ -30,8 +30,31 @@ data class PendingPinWidgetDraft(
     val showStatusLabel: Boolean,
     val compactMode: Boolean,
     val completedAppearance: String,
-    val widgetMode: String = WidgetMode.SINGLE_HABIT.name
-)
+    val widgetMode: String = WidgetMode.SINGLE_HABIT.name,
+    val createdAtMillis: Long = System.currentTimeMillis()
+) {
+    fun toWidgetConfig(appWidgetId: Int): WidgetConfig = WidgetConfig(
+        id = "wcfg_$appWidgetId",
+        androidWidgetId = appWidgetId,
+        habitId = habitId,
+        preset = runCatching { WidgetThemePreset.valueOf(preset) }.getOrDefault(WidgetThemePreset.LIME),
+        backgroundColor = backgroundColor,
+        accentColor = accentColor,
+        textColor = textColor,
+        shape = runCatching { WidgetShape.valueOf(shape) }.getOrDefault(WidgetShape.ROUNDED_CARD),
+        cornerRadiusDp = cornerRadiusDp,
+        showIcon = showIcon,
+        showStreak = showStreak,
+        showStatusLabel = showStatusLabel,
+        compactMode = compactMode,
+        completedAppearance = runCatching {
+            CompletedAppearance.valueOf(completedAppearance)
+        }.getOrDefault(CompletedAppearance.FILLED_ACCENT),
+        widgetMode = runCatching {
+            WidgetMode.valueOf(widgetMode)
+        }.getOrDefault(WidgetMode.SINGLE_HABIT)
+    )
+}
 
 class PinWidgetSuccessReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -50,28 +73,7 @@ class PinWidgetSuccessReceiver : BroadcastReceiver() {
                     runCatching { Json.decodeFromString<PendingPinWidgetDraft>(it) }.getOrNull()
                 }
                 if (draft != null) {
-                    val config = WidgetConfig(
-                        id = "wcfg_$appWidgetId",
-                        androidWidgetId = appWidgetId,
-                        habitId = draft.habitId,
-                        preset = runCatching { WidgetThemePreset.valueOf(draft.preset) }.getOrDefault(WidgetThemePreset.LIME),
-                        backgroundColor = draft.backgroundColor,
-                        accentColor = draft.accentColor,
-                        textColor = draft.textColor,
-                        shape = runCatching { WidgetShape.valueOf(draft.shape) }.getOrDefault(WidgetShape.ROUNDED_CARD),
-                        cornerRadiusDp = draft.cornerRadiusDp,
-                        showIcon = draft.showIcon,
-                        showStreak = draft.showStreak,
-                        showStatusLabel = draft.showStatusLabel,
-                        compactMode = draft.compactMode,
-                        completedAppearance = runCatching {
-                            CompletedAppearance.valueOf(draft.completedAppearance)
-                        }.getOrDefault(CompletedAppearance.FILLED_ACCENT),
-                        widgetMode = runCatching {
-                            WidgetMode.valueOf(draft.widgetMode)
-                        }.getOrDefault(WidgetMode.SINGLE_HABIT)
-                    )
-                    app.container.habitRepository.saveWidgetConfig(config)
+                    app.container.habitRepository.saveWidgetConfig(draft.toWidgetConfig(appWidgetId))
                     KairoWidgetUpdater.updateSingleWidget(context, appWidgetId)
                 }
             } finally {

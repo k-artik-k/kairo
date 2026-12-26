@@ -54,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
@@ -329,9 +330,14 @@ fun HabitEditorScreen(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clickable(enabled = canSelect) {
+                        .alpha(if (canSelect) 1f else 0.45f)
+                        .clickable {
                             focusManager.clearFocus()
-                            stepIndex = idx
+                            if (canSelect) {
+                                stepIndex = idx
+                            } else {
+                                nameError = "Enter a name first"
+                            }
                         }
                 ) {
                     Box(
@@ -416,9 +422,9 @@ fun HabitEditorScreen(
                     }
 
                     Text("Color", style = KairoTheme.typography.sectionTitle, color = colors.textPrimary)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         HabitSwatchPalette.forEach { hex ->
                             val selected = hex == colorHex
@@ -644,14 +650,14 @@ fun HabitEditorScreen(
                                     border = KairoButtonStyles.subtleBorder(),
                                     modifier = Modifier.weight(1f).height(KairoSpacing.minTouchTarget)
                                 ) {
-                                    Text(KairoFormatters.formatTime(win.startTime))
+                                    Text("From ${KairoFormatters.formatTime(win.startTime)}")
                                 }
                                 OutlinedButton(
                                     onClick = { editingWindowTime = win.id to false },
                                     border = KairoButtonStyles.subtleBorder(),
                                     modifier = Modifier.weight(1f).height(KairoSpacing.minTouchTarget)
                                 ) {
-                                    Text(KairoFormatters.formatTime(win.endTime))
+                                    Text("To ${KairoFormatters.formatTime(win.endTime)}")
                                 }
                             }
                             EditorSwitchRow("Strict window", win.strictMode) { strict ->
@@ -774,6 +780,7 @@ fun HabitEditorScreen(
                                 Text(KairoFormatters.formatTime(rem.reminderTime))
                             }
 
+                            Text("Repeat days (blank = scheduled days)", style = KairoTheme.typography.secondary, color = colors.textSecondary)
                             WeekdaySelectorRow(
                                 selected = rem.reminderDays,
                                 onToggle = { day ->
@@ -789,7 +796,7 @@ fun HabitEditorScreen(
                             OutlinedTextField(
                                 value = rem.customTitle,
                                 onValueChange = { v -> reminders = reminders.map { if (it.id == rem.id) it.copy(customTitle = v) else it } },
-                                label = { Text("Title") },
+                                label = { Text("Notification title (optional)") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                 keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
@@ -841,6 +848,7 @@ fun HabitEditorScreen(
                                 }
                             }
 
+                            Text("Snooze duration", style = KairoTheme.typography.secondary, color = colors.textSecondary)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(10, 15, 30, 60).forEach { mins ->
                                     KairoFilterPill(
@@ -1028,13 +1036,14 @@ private fun WeekdaySelectorRow(
     val colors = KairoTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         DayOfWeek.entries.forEach { day ->
             val isSel = day in selected
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .weight(1f)
+                    .height(40.dp)
                     .clip(CircleShape)
                     .background(if (isSel) colors.accentPrimary else colors.surfacePrimary)
                     .border(1.dp, if (isSel) colors.accentPrimary else colors.borderMuted, CircleShape)

@@ -128,15 +128,15 @@ fun WidgetPreviewCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (config.showIcon) {
-                            PreviewIconBadge(habitIconName, if (isDone && config.completedAppearance == CompletedAppearance.FILLED_ACCENT) primaryText else accent, chipBg, 34)
-                            Spacer(Modifier.width(8.dp))
+                            PreviewIconBadge(habitIconName, if (isDone && config.completedAppearance == CompletedAppearance.FILLED_ACCENT) primaryText else accent, chipBg, 28)
+                            Spacer(Modifier.width(6.dp))
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = habitName,
                                 fontFamily = KairoSansFamily,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
+                                fontSize = 13.sp,
                                 color = primaryText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -149,14 +149,14 @@ fun WidgetPreviewCard(
                                 Text(
                                     text = meta,
                                     fontFamily = KairoSansFamily,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     color = primaryText.copy(alpha = 0.72f),
                                     maxLines = 1
                                 )
                             }
                         }
-                        Spacer(Modifier.width(8.dp))
-                        PreviewActionPill(isDone, config.completedAppearance, accent, primaryText, Color(config.backgroundColor), statusIcon, statusTone, 46)
+                        Spacer(Modifier.width(6.dp))
+                        PreviewActionPill(isDone, config.completedAppearance, accent, primaryText, Color(config.backgroundColor), statusIcon, statusTone, 40)
                     }
                 }
                 WidgetPreviewSize.SMALL -> {

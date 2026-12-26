@@ -219,9 +219,11 @@ class WidgetConfigActivity : ComponentActivity() {
                                 habitCue = selectedHabitState?.habit?.cue.orEmpty(),
                                 onPreviewToggleTap = { previewDone = !previewDone }
                             )
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(KairoSpacing.xs)
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(KairoSpacing.xs, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(KairoSpacing.xs)
                             ) {
                                 WidgetPreviewSize.entries.forEach { sz ->
                                     SelectableTag(
@@ -384,13 +386,28 @@ class WidgetConfigActivity : ComponentActivity() {
                         }
                         Button(
                             onClick = {
-                                val targetHabitId = if (config.widgetMode == WidgetMode.SMART_FOCUS) null else selectedHabitState?.habit?.id ?: return@Button
-                                val finalConfig = config.copy(
-                                    id = "wcfg_$appWidgetId",
-                                    androidWidgetId = appWidgetId,
-                                    habitId = targetHabitId
-                                )
                                 scope.launch {
+                                    val resolvedHabitId = if (config.widgetMode == WidgetMode.SMART_FOCUS) {
+                                        null
+                                    } else {
+                                        selectedHabitState?.habit?.id ?: quickName.trim().takeIf { it.isNotBlank() }?.let { trimmed ->
+                                            repo.saveHabit(
+                                                HabitDraft(
+                                                    name = trimmed,
+                                                    startDate = app.container.timeProvider.localDate(),
+                                                    timezoneId = ZoneId.systemDefault().id
+                                                )
+                                            )
+                                        }
+                                    }
+                                    if (config.widgetMode == WidgetMode.SINGLE_HABIT && resolvedHabitId == null) {
+                                        return@launch
+                                    }
+                                    val finalConfig = config.copy(
+                                        id = "wcfg_$appWidgetId",
+                                        androidWidgetId = appWidgetId,
+                                        habitId = resolvedHabitId
+                                    )
                                     repo.saveWidgetConfig(finalConfig)
                                     KairoWidgetUpdater.updateSingleWidget(this@WidgetConfigActivity, appWidgetId)
                                     val resultValue = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
@@ -398,7 +415,7 @@ class WidgetConfigActivity : ComponentActivity() {
                                     finish()
                                 }
                             },
-                            enabled = config.widgetMode == WidgetMode.SMART_FOCUS || selectedHabitState != null,
+                            enabled = config.widgetMode == WidgetMode.SMART_FOCUS || selectedHabitState != null || quickName.isNotBlank(),
                             colors = KairoButtonStyles.primary(),
                             modifier = Modifier.weight(1.5f).height(KairoSpacing.minTouchTarget)
                         ) {
@@ -442,9 +459,10 @@ fun WidgetCustomizationControls(
         )
 
         Text("Shape (${config.cornerRadiusDp}dp)", style = KairoTheme.typography.bodyStrong, color = KairoTheme.colors.textPrimary)
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(KairoSpacing.xs)
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(KairoSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(KairoSpacing.xs)
         ) {
             WidgetShape.entries.forEach { shape ->
                 SelectableTag(
@@ -465,9 +483,10 @@ fun WidgetCustomizationControls(
         )
 
         Text("Completed style", style = KairoTheme.typography.bodyStrong, color = KairoTheme.colors.textPrimary)
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(KairoSpacing.xs)
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(KairoSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(KairoSpacing.xs)
         ) {
             CompletedAppearance.entries.forEach { app ->
                 SelectableTag(
@@ -513,9 +532,10 @@ private fun ColorSwatchRow(
     selected: Long,
     onSelect: (Long) -> Unit
 ) {
-    Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    @OptIn(ExperimentalLayoutApi::class)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         colors.forEach { hex ->
             val isSelected = hex == selected

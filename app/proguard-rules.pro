@@ -1,4 +1,4 @@
-# Keep kotlinx.serialization serializers
+# Keep kotlinx.serialization serializers across entire app (backup, widget drafts, etc.)
 -keepattributes *Annotation*, InnerClasses
 -dontnote kotlinx.serialization.AnnotationsKt
 -keepclassmembers class kotlinx.serialization.json.** {
@@ -7,11 +7,11 @@
 -keepclasseswithmembers class kotlinx.serialization.json.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class app.kairo.core.backup.**$$serializer { *; }
--keepclassmembers class app.kairo.core.backup.** {
+-keep,includedescriptorclasses class app.kairo.**$$serializer { *; }
+-keepclassmembers class app.kairo.** {
     *** Companion;
 }
--keepclasseswithmembers class app.kairo.core.backup.** {
+-keepclasseswithmembers class app.kairo.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
 
@@ -20,6 +20,10 @@
 -keep @androidx.room.Entity class *
 -dontwarn androidx.room.paging.**
 
-# Keep Glance widget receivers and action callbacks
--keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver
--keep class * implements androidx.glance.appwidget.action.ActionCallback
+# Keep Glance widgets, receivers, and ActionCallbacks (including <init>() constructors)
+-keep class * extends androidx.glance.appwidget.GlanceAppWidget { *; }
+-keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { *; }
+-keep class * implements androidx.glance.appwidget.action.ActionCallback { *; }
+-keepclassmembers class * implements androidx.glance.appwidget.action.ActionCallback {
+    public <init>();
+}
