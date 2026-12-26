@@ -66,6 +66,7 @@ import app.kairo.R
 import app.kairo.core.designsystem.HabitIcons
 import app.kairo.core.model.CompletedAppearance
 import app.kairo.core.model.OccurrenceStatus
+import app.kairo.core.model.WidgetMode
 import app.kairo.core.notifications.KairoNotificationHelper
 import app.kairo.data.ToggleResult
 import kotlinx.coroutines.Dispatchers
@@ -109,8 +110,13 @@ class KairoGlanceWidget : GlanceAppWidget() {
             } else {
                 val repo = app.container.habitRepository
                 val config = repo.getWidgetConfig(appWidgetId)
-                val evaluated = config?.habitId?.let { repo.getEvaluatedHabit(it) }
-                WidgetStateMapper.map(appWidgetId, config, evaluated)
+                if (config?.widgetMode == WidgetMode.SMART_FOCUS) {
+                    val spotlight = WidgetStateMapper.selectSmartFocusHabit(repo.getAllEvaluatedHabits())
+                    WidgetStateMapper.map(appWidgetId, config, spotlight)
+                } else {
+                    val evaluated = config?.habitId?.let { repo.getEvaluatedHabit(it) }
+                    WidgetStateMapper.map(appWidgetId, config, evaluated)
+                }
             }
         }
         val stateFlow = if (app != null && appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
@@ -186,8 +192,13 @@ class ToggleHabitCompletionAction : ActionCallback {
             ?: runCatching { GlanceAppWidgetManager(context).getAppWidgetId(glanceId) }
                 .getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
 
+        val cfg = repo.getWidgetConfig(appWidgetId)
         val habitId = parameters[KairoWidgetKeys.PARAM_HABIT_ID]
-            ?: repo.getWidgetConfig(appWidgetId)?.habitId
+            ?: if (cfg?.widgetMode == WidgetMode.SMART_FOCUS) {
+                WidgetStateMapper.selectSmartFocusHabit(repo.getAllEvaluatedHabits())?.habit?.id
+            } else {
+                cfg?.habitId
+            }
             ?: return
 
         when (val result = repo.toggleCompletionFromWidget(habitId)) {
@@ -368,7 +379,7 @@ private fun CompactHorizontalWidgetLayout(
             )
             if (state.config.showStreak || state.config.showStatusLabel) {
                 val subtitle = buildList {
-                    if (state.config.showStreak && !state.isHabitMissing) add("${state.currentStreak}d")
+                    if (state.config.showStreak && !state.isHabitMissing) add(state.streakCompactText)
                     if (state.config.showStatusLabel) add(state.statusLabel)
                 }.joinToString(" | ")
                 Text(
@@ -427,7 +438,7 @@ private fun SmallSquareWidgetLayout(
             Spacer(GlanceModifier.defaultWeight())
             if (state.config.showStreak && !state.isHabitMissing) {
                 StreakBadge(
-                    streak = state.currentStreak,
+                    text = state.streakCompactText,
                     textColor = primaryText,
                     bg = chipBg
                 )
@@ -538,10 +549,9 @@ private fun MediumHorizontalWidgetLayout(
             if (state.config.showStreak && !state.isHabitMissing) {
                 Spacer(GlanceModifier.height(10.dp))
                 StreakBadge(
-                    streak = state.currentStreak,
+                    text = state.streakVerboseText,
                     textColor = primaryText,
-                    bg = chipBg,
-                    verbose = true
+                    bg = chipBg
                 )
             }
         }
@@ -619,6 +629,19 @@ private fun LargeEditorialWidgetLayout(
             }
         }
 
+        if (state.habitCue.isNotBlank() && !state.isHabitMissing) {
+            Spacer(GlanceModifier.height(6.dp))
+            Text(
+                text = state.habitCue,
+                style = TextStyle(
+                    color = ColorProvider(secondaryText),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Normal
+                ),
+                maxLines = 1
+            )
+        }
+
         Spacer(GlanceModifier.defaultWeight())
 
         if (state.config.showStreak && !state.isHabitMissing) {
@@ -640,7 +663,7 @@ private fun LargeEditorialWidgetLayout(
                 )
                 Spacer(GlanceModifier.width(8.dp))
                 Text(
-                    text = "day streak",
+                    text = if (state.isWeeklyTarget) "wk streak" else "day streak",
                     style = TextStyle(
                         color = ColorProvider(secondaryText),
                         fontSize = 13.sp,
@@ -648,6 +671,14 @@ private fun LargeEditorialWidgetLayout(
                     ),
                     maxLines = 1
                 )
+                if (state.isSmartFocus) {
+                    Spacer(GlanceModifier.defaultWeight())
+                    StreakBadge(
+                        text = "Focus",
+                        textColor = accent,
+                        bg = chipBg
+                    )
+                }
             }
         }
 
@@ -695,10 +726,9 @@ private fun HabitBadgeIcon(
 
 @Composable
 private fun StreakBadge(
-    streak: Int,
+    text: String,
     textColor: Color,
-    bg: Color,
-    verbose: Boolean = false
+    bg: Color
 ) {
     val radiusMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         GlanceModifier.cornerRadius(999.dp)
@@ -712,7 +742,7 @@ private fun StreakBadge(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = if (verbose) "$streak day streak" else "${streak}d",
+            text = text,
             style = TextStyle(
                 color = ColorProvider(textColor),
                 fontSize = 11.sp,

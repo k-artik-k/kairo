@@ -8,6 +8,8 @@ import app.kairo.core.database.KairoDatabase
 import app.kairo.core.model.AppThemeMode
 import app.kairo.core.model.FrequencyType
 import app.kairo.core.model.OccurrenceStatus
+import app.kairo.core.model.WidgetConfig
+import app.kairo.core.model.WidgetMode
 import app.kairo.core.scheduling.FixedTimeProvider
 import app.kairo.data.AppPreferences
 import app.kairo.data.HabitDraft
@@ -77,15 +79,26 @@ class BackupAndRestoreTest {
         val id = habitRepo.saveHabit(
             HabitDraft(
                 name = "Gym",
+                cue = "After waking",
+                closeReminderMinutes = 15,
                 startDate = LocalDate.of(2026, 12, 20),
                 timezoneId = "UTC",
                 frequencyType = FrequencyType.DAILY,
                 timeWindows = listOf(TimeWindowDraft(startTime = LocalTime.of(4, 0), endTime = LocalTime.of(7, 0))),
-                reminders = listOf(ReminderDraft(reminderTime = LocalTime.of(5, 30)))
+                reminders = listOf(ReminderDraft(reminderTime = LocalTime.of(5, 30), callEnabled = true))
             )
         )
         habitRepo.toggleCompletionFromWidget(id)
+        habitRepo.updateLatestCompletionReflection(id, LocalDate.of(2026, 12, 22), "Strong lift", "Energized")
         habitRepo.restoreMissedOccurrence(id, LocalDate.of(2026, 12, 20))
+        habitRepo.saveWidgetConfig(
+            WidgetConfig(
+                id = "w_smart_bkp",
+                androidWidgetId = 909,
+                habitId = null,
+                widgetMode = WidgetMode.SMART_FOCUS
+            )
+        )
 
         val bytes = backupManager.exportBackupBytes(
             preferences = AppPreferences(themeMode = AppThemeMode.LIGHT, defaultWeekStartDay = DayOfWeek.SUNDAY),
@@ -112,9 +125,17 @@ class BackupAndRestoreTest {
         backupManager.restoreBackup(ready.payload, BackupRestoreMode.REPLACE)
         val restored = habitRepo.getEvaluatedHabit(id)!!
         assertEquals("Gym", restored.habit.name)
+        assertEquals("After waking", restored.habit.cue)
+        assertEquals(15, restored.habit.closeReminderMinutes)
         assertEquals(OccurrenceStatus.COMPLETED, restored.activeStatus)
         assertEquals(1, restored.metrics.totalRestored)
         assertEquals(2, restored.metrics.totalCompletions)
+        val bundle = habitRepo.getAllBundles().first()
+        val reflected = bundle.completions.first { it.localDate == LocalDate.of(2026, 12, 22) }
+        assertEquals("Strong lift", reflected.note)
+        assertEquals("Energized", reflected.moodTag)
+        assertTrue(bundle.completions.any { it.localDate == LocalDate.of(2026, 12, 20) && it.restored })
+        assertEquals(WidgetMode.SMART_FOCUS, habitRepo.getWidgetConfig(909)?.widgetMode)
     }
 
     @Test

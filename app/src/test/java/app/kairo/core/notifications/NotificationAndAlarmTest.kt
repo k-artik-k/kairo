@@ -14,8 +14,10 @@ import app.kairo.core.model.HabitBundle
 import app.kairo.core.model.HabitReminder
 import app.kairo.core.model.HabitSchedule
 import app.kairo.core.model.OccurrenceStatus
+import app.kairo.core.model.TimeWindow
 import app.kairo.core.scheduling.FixedTimeProvider
 import app.kairo.data.HabitDraft
+import app.kairo.data.TimeWindowDraft
 import app.kairo.data.ToggleResult
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -203,5 +205,43 @@ class NotificationAndAlarmTest {
         assertTrue(res is ToggleResult.Completed)
         val eval = repo.getEvaluatedHabit(habitId)!!
         assertEquals(OccurrenceStatus.COMPLETED, eval.activeStatus)
+    }
+
+    @Test
+    fun `pre-close nudge schedules before window end and blocked notice avoids silent loss`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val monday = LocalDate.of(2026, 12, 22)
+        val habit = Habit(
+            id = "h_close",
+            name = "Evening Mobility",
+            cue = "Before bed",
+            closeReminderMinutes = 20,
+            createdAt = monday,
+            startDate = monday,
+            timezoneId = "UTC",
+            createdTimestamp = 1L,
+            updatedTimestamp = 1L
+        )
+        val schedule = HabitSchedule(id = "s_c", habitId = "h_close", frequencyType = FrequencyType.DAILY, effectiveFrom = monday)
+        val window = TimeWindow(
+            id = "w_c",
+            habitId = "h_close",
+            startTime = LocalTime.of(20, 0),
+            endTime = LocalTime.of(22, 0),
+            strictMode = true
+        )
+        val bundle = HabitBundle(habit, listOf(schedule), listOf(window), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+
+        val now = ZonedDateTime.of(2026, 12, 22, 20, 30, 0, 0, utc).toInstant()
+        val closeTrigger = KairoAlarmScheduler.nextCloseNudgeTriggerInstant(bundle, now, utc)
+        assertEquals(ZonedDateTime.of(2026, 12, 22, 21, 40, 0, 0, utc).toInstant(), closeTrigger)
+
+        val app = context.applicationContext as KairoApplication
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        KairoNotificationHelper.showBlockedCompletionNotice(context, habit, "Outside completion window")
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val posted = shadowOf(nm).allNotifications
+        assertEquals(1, posted.size)
+        assertTrue(posted.first().extras.getString(android.app.Notification.EXTRA_TITLE)?.contains("Not recorded") == true)
     }
 }

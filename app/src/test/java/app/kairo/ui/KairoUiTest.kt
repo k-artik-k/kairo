@@ -1,5 +1,6 @@
 package app.kairo.ui
 
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import app.kairo.core.designsystem.KairoSwatchUtils
 import app.kairo.core.designsystem.KairoTheme
 import app.kairo.core.model.CompletionSource
 import app.kairo.core.model.FrequencyType
@@ -47,8 +49,8 @@ class KairoUiTest {
     private val now = ZonedDateTime.of(2026, 12, 22, 10, 0, 0, 0, ZoneOffset.UTC).toInstant()
 
     @Test
-    fun `today screen shows empty state and allows template click`() {
-        var clickedPreset: String? = "unset"
+    fun `today screen shows empty state and opens quick-create starter dialog`() {
+        var quickCreated: String? = null
         composeRule.setContent {
             KairoTheme(darkTheme = true, userReducedMotion = true) {
                 TodayScreen(
@@ -57,7 +59,8 @@ class KairoUiTest {
                     bundlesById = emptyMap(),
                     onToggleHabit = {},
                     onOpenHabitDetails = {},
-                    onCreateHabit = { clickedPreset = it },
+                    onCreateHabit = {},
+                    onQuickCreateTemplate = { quickCreated = it },
                     onOpenWidgetStudio = {},
                     onOpenSettings = {},
                     onPreviewRestore = { _, _ -> null },
@@ -66,9 +69,10 @@ class KairoUiTest {
                 )
             }
         }
-        composeRule.onNodeWithText("No habits yet").assertIsDisplayed()
-        composeRule.onNodeWithText("Daily, 4:00 AM - 7:00 AM").performClick()
-        assertEquals("gym", clickedPreset)
+        composeRule.onNodeWithText("Start your first ritual").assertIsDisplayed()
+        composeRule.onNodeWithText("Daily | 4:00 AM - 7:00 AM").performClick()
+        composeRule.onNodeWithText("Create").performClick()
+        assertEquals("gym", quickCreated)
     }
 
     @Test
@@ -192,6 +196,14 @@ class KairoUiTest {
         composeRule.onNodeWithText("Deep Work").assertIsDisplayed()
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Widget completions"))
         composeRule.onNodeWithText("Widget completions").assertIsDisplayed()
+    }
+
+    @Test
+    fun `light theme adapts bright pastel swatches for readable contrast`() {
+        val adaptedLime = KairoSwatchUtils.adaptForSurface(0xFFC7E86A, darkTheme = false)
+        assertTrue(adaptedLime.luminance() < 0.35f)
+        val darkLime = KairoSwatchUtils.adaptForSurface(0xFFC7E86A, darkTheme = true)
+        assertTrue(darkLime.luminance() > 0.6f)
     }
 
     @Test

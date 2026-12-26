@@ -12,8 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,12 +23,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -42,6 +45,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -51,11 +55,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.kairo.core.designsystem.HabitIcons
 import app.kairo.core.designsystem.HabitSwatchPalette
 import app.kairo.core.designsystem.KairoButtonStyles
@@ -101,6 +112,8 @@ fun HabitEditorScreen(
 ) {
     val colors = KairoTheme.colors
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val isEditing = existingBundle != null
 
     val initialSchedule = existingBundle?.schedules?.maxByOrNull { it.scheduleVersion }
@@ -119,6 +132,16 @@ fun HabitEditorScreen(
         )
     }
     var description by remember { mutableStateOf(existingBundle?.habit?.description.orEmpty()) }
+    var cue by remember {
+        mutableStateOf(
+            existingBundle?.habit?.cue ?: when (presetKey) {
+                "gym" -> "Right after waking up"
+                "reading" -> "Before sleep"
+                "meditation" -> "After morning tea"
+                else -> ""
+            }
+        )
+    }
     var iconName by remember {
         mutableStateOf(
             existingBundle?.habit?.iconName ?: when (presetKey) {
@@ -179,6 +202,9 @@ fun HabitEditorScreen(
             }
         )
     }
+    var closeReminderMinutes by remember {
+        mutableIntStateOf(existingBundle?.habit?.closeReminderMinutes ?: 0)
+    }
 
     var reminders by remember {
         mutableStateOf(
@@ -209,13 +235,35 @@ fun HabitEditorScreen(
     var editingWindowTime by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var editingReminderTime by remember { mutableStateOf<String?>(null) }
 
-    var hasNotificationPerm by remember {
-        mutableStateOf(KairoNotificationHelper.hasNotificationPermission(context))
+    var hasNotificationPerm by remember { mutableStateOf(KairoNotificationHelper.hasNotificationPermission(context)) }
+    var exactAlarmsAllowed by remember { mutableStateOf(KairoAlarmScheduler.canScheduleExactAlarms(context)) }
+    var fullScreenCallsAllowed by remember { mutableStateOf(KairoNotificationHelper.canUseFullScreenCalls(context)) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotificationPerm = KairoNotificationHelper.hasNotificationPermission(context)
+                exactAlarmsAllowed = KairoAlarmScheduler.canScheduleExactAlarms(context)
+                fullScreenCallsAllowed = KairoNotificationHelper.canUseFullScreenCalls(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasNotificationPerm = granted
+    }
+
+    fun suggestedReminderTime(): LocalTime {
+        val win = timeWindows.firstOrNull { it.enabled } ?: return LocalTime.of(8, 0)
+        val startMins = win.startTime.hour * 60 + win.startTime.minute
+        var endMins = win.endTime.hour * 60 + win.endTime.minute
+        if (endMins <= startMins) endMins += 24 * 60
+        val mid = ((startMins + endMins) / 2) % (24 * 60)
+        return LocalTime.of(mid / 60, mid % 60)
     }
 
     fun submitHabit() {
@@ -224,6 +272,7 @@ fun HabitEditorScreen(
             stepIndex = 0
             return
         }
+        focusManager.clearFocus()
         onSave(
             HabitDraft(
                 existingId = existingBundle?.habit?.id,
@@ -246,7 +295,9 @@ fun HabitEditorScreen(
                 dailyTargetCount = if (frequencyType == FrequencyType.CUSTOM) dailyTargetCount else 1,
                 weekStartDay = weekStartDay,
                 timeWindows = timeWindows,
-                reminders = reminders
+                reminders = reminders,
+                cue = cue.trim(),
+                closeReminderMinutes = if (timeWindows.any { it.enabled }) closeReminderMinutes else 0
             )
         )
     }
@@ -255,6 +306,8 @@ fun HabitEditorScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
+            .imePadding()
+            .navigationBarsPadding()
     ) {
         KairoTopBar(
             title = if (isEditing) "Edit Habit" else "New Habit",
@@ -262,7 +315,7 @@ fun HabitEditorScreen(
             onBack = onBack
         )
 
-        // Step indicator: interactive for Edit or revisiting completed steps; non-conflicting progress for Create
+        // Step indicator: once Name is entered, any step tab is directly reachable while Create stays safely on final step.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -272,10 +325,12 @@ fun HabitEditorScreen(
             steps.forEachIndexed { idx, step ->
                 val active = idx == stepIndex
                 val done = idx < stepIndex
+                val canSelect = isEditing || idx <= stepIndex || name.isNotBlank()
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clickable(enabled = isEditing || idx <= stepIndex) {
+                        .clickable(enabled = canSelect) {
+                            focusManager.clearFocus()
                             stepIndex = idx
                         }
                 ) {
@@ -320,6 +375,18 @@ fun HabitEditorScreen(
                         isError = nameError != null,
                         supportingText = nameError?.let { msg -> { Text(msg, color = colors.statusMissed) } },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = cue,
+                        onValueChange = { cue = it },
+                        label = { Text("Cue (After...)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -328,14 +395,16 @@ fun HabitEditorScreen(
                         onValueChange = { description = it },
                         label = { Text("Description") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                         modifier = Modifier.fillMaxWidth()
                     )
 
                     Text("Category", style = KairoTheme.typography.sectionTitle, color = colors.textPrimary)
                     val presetCats = listOf("Health", "Fitness", "Focus", "Mind", "Craft", "General")
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(KairoSpacing.xs)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(KairoSpacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(KairoSpacing.xs)
                     ) {
                         presetCats.forEach { cat ->
                             KairoFilterPill(
@@ -404,6 +473,8 @@ fun HabitEditorScreen(
                         onValueChange = { notes = it },
                         label = { Text("Notes") },
                         minLines = 2,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -534,26 +605,9 @@ fun HabitEditorScreen(
                             }
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("End date", style = KairoTheme.typography.body, color = colors.textPrimary)
-                        Switch(checked = hasEndDate, onCheckedChange = { hasEndDate = it })
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Follow local timezone", style = KairoTheme.typography.body, color = colors.textPrimary)
-                        Switch(
-                            checked = timezoneMode == TimezoneMode.FOLLOW_SYSTEM,
-                            onCheckedChange = {
-                                timezoneMode = if (it) TimezoneMode.FOLLOW_SYSTEM else TimezoneMode.FIXED
-                            }
-                        )
+                    EditorSwitchRow("End date", hasEndDate) { hasEndDate = it }
+                    EditorSwitchRow("Follow local timezone", timezoneMode == TimezoneMode.FOLLOW_SYSTEM) {
+                        timezoneMode = if (it) TimezoneMode.FOLLOW_SYSTEM else TimezoneMode.FIXED
                     }
                 }
 
@@ -600,22 +654,27 @@ fun HabitEditorScreen(
                                     Text(KairoFormatters.formatTime(win.endTime))
                                 }
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Strict window", style = KairoTheme.typography.body, color = colors.textPrimary)
-                                Switch(
-                                    checked = win.strictMode,
-                                    onCheckedChange = { strict ->
-                                        timeWindows = timeWindows.map {
-                                            if (it.id == win.id) it.copy(strictMode = strict) else it
-                                        }
-                                    }
-                                )
+                            EditorSwitchRow("Strict window", win.strictMode) { strict ->
+                                timeWindows = timeWindows.map {
+                                    if (it.id == win.id) it.copy(strictMode = strict) else it
+                                }
                             }
                             HorizontalDivider(thickness = 0.5.dp, color = colors.borderMuted.copy(alpha = 0.5f))
+                        }
+                    }
+
+                    if (timeWindows.any { it.enabled }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Pre-close nudge", style = KairoTheme.typography.bodyStrong, color = colors.textPrimary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(0 to "Off", 15 to "15m before", 30 to "30m before").forEach { (mins, lbl) ->
+                                    KairoFilterPill(
+                                        label = lbl,
+                                        selected = closeReminderMinutes == mins,
+                                        onClick = { closeReminderMinutes = mins }
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -637,49 +696,51 @@ fun HabitEditorScreen(
                 }
 
                 EditorStep.REMINDERS -> {
-                    if (!hasNotificationPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Notification permission", style = KairoTheme.typography.body, color = colors.accentSecondary)
-                            TextButton(onClick = { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
-                                Text("Allow", color = colors.accentPrimary)
-                            }
-                        }
-                    }
-                    if (!KairoAlarmScheduler.canScheduleExactAlarms(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Exact alarms", style = KairoTheme.typography.body, color = colors.textSecondary)
-                            TextButton(onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)) } }) {
-                                Text("Allow", color = colors.accentPrimary)
-                            }
-                        }
-                    }
-                    if (reminders.any { it.callEnabled } && !KairoNotificationHelper.canUseFullScreenCalls(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Full-screen call permission", style = KairoTheme.typography.body, color = colors.accentSecondary)
-                            TextButton(
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
-                                                data = Uri.parse("package:${context.packageName}")
-                                            }
-                                        )
-                                    }
-                                }
+                    if (reminders.isNotEmpty() || closeReminderMinutes > 0) {
+                        if (!hasNotificationPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Allow", color = colors.accentPrimary)
+                                Text("Notification permission", style = KairoTheme.typography.body, color = colors.accentSecondary)
+                                TextButton(onClick = { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
+                                    Text("Allow", color = colors.accentPrimary)
+                                }
+                            }
+                        }
+                        if (!exactAlarmsAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Exact alarms", style = KairoTheme.typography.body, color = colors.textSecondary)
+                                TextButton(onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)) } }) {
+                                    Text("Allow", color = colors.accentPrimary)
+                                }
+                            }
+                        }
+                        if (reminders.any { it.callEnabled } && !fullScreenCallsAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Full-screen call permission", style = KairoTheme.typography.body, color = colors.accentSecondary)
+                                TextButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                                                    data = Uri.parse("package:${context.packageName}")
+                                                }
+                                            )
+                                        }
+                                    }
+                                ) {
+                                    Text("Allow", color = colors.accentPrimary)
+                                }
                             }
                         }
                     }
@@ -730,6 +791,8 @@ fun HabitEditorScreen(
                                 onValueChange = { v -> reminders = reminders.map { if (it.id == rem.id) it.copy(customTitle = v) else it } },
                                 label = { Text("Title") },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             OutlinedTextField(
@@ -737,61 +800,44 @@ fun HabitEditorScreen(
                                 onValueChange = { v -> reminders = reminders.map { if (it.id == rem.id) it.copy(customMessage = v) else it } },
                                 label = { Text("Message") },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                                 modifier = Modifier.fillMaxWidth()
                             )
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(KairoSpacing.minTouchTarget)
-                                    .toggleable(
-                                        value = rem.callEnabled,
-                                        role = Role.Switch
-                                    ) { v ->
-                                        reminders = reminders.map { if (it.id == rem.id) it.copy(callEnabled = v) else it }
+                            EditorSwitchRow("Make a call", rem.callEnabled, strong = true) { v ->
+                                reminders = reminders.map { if (it.id == rem.id) it.copy(callEnabled = v) else it }
+                            }
+                            if (rem.callEnabled) {
+                                OutlinedButton(
+                                    onClick = {
+                                        KairoNotificationHelper.launchTestCall(
+                                            context = context,
+                                            habitName = name.ifBlank { "Sample Habit" },
+                                            habitIcon = iconName,
+                                            habitColor = colorHex,
+                                            cue = cue.ifBlank { rem.customMessage },
+                                            snoozeMinutes = rem.snoozeDurationMinutes,
+                                            soundOn = rem.soundEnabled,
+                                            vibrationOn = rem.vibrationEnabled
+                                        )
                                     },
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Make a call", style = KairoTheme.typography.bodyStrong, color = colors.textPrimary)
-                                Switch(
-                                    checked = rem.callEnabled,
-                                    onCheckedChange = null
-                                )
+                                    border = KairoButtonStyles.subtleBorder(),
+                                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                                ) {
+                                    Text("Test Call Screen", style = KairoTheme.typography.metadata, color = colors.accentPrimary)
+                                }
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Sound", style = KairoTheme.typography.body, color = colors.textPrimary)
-                                Switch(
-                                    checked = rem.soundEnabled,
-                                    onCheckedChange = { v -> reminders = reminders.map { if (it.id == rem.id) it.copy(soundEnabled = v) else it } }
-                                )
+
+                            EditorSwitchRow("Sound", rem.soundEnabled) { v ->
+                                reminders = reminders.map { if (it.id == rem.id) it.copy(soundEnabled = v) else it }
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Vibration", style = KairoTheme.typography.body, color = colors.textPrimary)
-                                Switch(
-                                    checked = rem.vibrationEnabled,
-                                    onCheckedChange = { v -> reminders = reminders.map { if (it.id == rem.id) it.copy(vibrationEnabled = v) else it } }
-                                )
+                            EditorSwitchRow("Vibration", rem.vibrationEnabled) { v ->
+                                reminders = reminders.map { if (it.id == rem.id) it.copy(vibrationEnabled = v) else it }
                             }
                             if (!rem.callEnabled) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Ongoing until done", style = KairoTheme.typography.body, color = colors.textPrimary)
-                                    Switch(
-                                        checked = rem.ongoingUntilCompleted,
-                                        onCheckedChange = { v -> reminders = reminders.map { if (it.id == rem.id) it.copy(ongoingUntilCompleted = v) else it } }
-                                    )
+                                EditorSwitchRow("Ongoing until done", rem.ongoingUntilCompleted) { v ->
+                                    reminders = reminders.map { if (it.id == rem.id) it.copy(ongoingUntilCompleted = v) else it }
                                 }
                             }
 
@@ -816,7 +862,7 @@ fun HabitEditorScreen(
                                 permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             }
                             reminders = reminders + ReminderDraft(
-                                reminderTime = LocalTime.of(8, 0),
+                                reminderTime = suggestedReminderTime(),
                                 snoozeDurationMinutes = defaultSnoozeMinutes
                             )
                         },
@@ -843,6 +889,7 @@ fun HabitEditorScreen(
         ) {
             OutlinedButton(
                 onClick = {
+                    focusManager.clearFocus()
                     if (stepIndex > 0) stepIndex -= 1 else onBack()
                 },
                 border = KairoButtonStyles.subtleBorder(),
@@ -854,7 +901,7 @@ fun HabitEditorScreen(
             if (isEditing) {
                 if (stepIndex < steps.lastIndex) {
                     OutlinedButton(
-                        onClick = { stepIndex += 1 },
+                        onClick = { focusManager.clearFocus(); stepIndex += 1 },
                         border = KairoButtonStyles.subtleBorder(),
                         modifier = Modifier.weight(1f).height(KairoSpacing.minTouchTarget)
                     ) {
@@ -876,6 +923,7 @@ fun HabitEditorScreen(
                                 nameError = "Required"
                                 return@Button
                             }
+                            focusManager.clearFocus()
                             stepIndex += 1
                         },
                         colors = KairoButtonStyles.primary(),
@@ -944,6 +992,31 @@ fun HabitEditorScreen(
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun EditorSwitchRow(
+    label: String,
+    checked: Boolean,
+    strong: Boolean = false,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val colors = KairoTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(KairoSpacing.minTouchTarget)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = if (strong) KairoTheme.typography.bodyStrong else KairoTheme.typography.body,
+            color = colors.textPrimary
+        )
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

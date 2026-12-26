@@ -28,6 +28,7 @@ import app.kairo.core.scheduling.ScheduleEvaluator
 import app.kairo.core.scheduling.StreakEngine
 import app.kairo.core.scheduling.TimeProvider
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -58,7 +59,9 @@ data class HabitDraft(
     val dailyTargetCount: Int = 1,
     val weekStartDay: DayOfWeek = DayOfWeek.MONDAY,
     val timeWindows: List<TimeWindowDraft> = emptyList(),
-    val reminders: List<ReminderDraft> = emptyList()
+    val reminders: List<ReminderDraft> = emptyList(),
+    val cue: String = "",
+    val closeReminderMinutes: Int = 0
 )
 
 data class TimeWindowDraft(
@@ -101,14 +104,19 @@ class HabitRepository(
     private val timeProvider: TimeProvider
 ) {
     private val writeMutex = Mutex()
+    private val uiClockTick = MutableStateFlow(timeProvider.instant().toEpochMilli())
     private var syncListener: KairoSyncListener? = null
 
     fun setSyncListener(listener: KairoSyncListener?) {
         syncListener = listener
     }
 
+    fun refreshClockTick() {
+        uiClockTick.value = timeProvider.instant().toEpochMilli()
+    }
+
     fun observeAllEvaluatedHabits(): Flow<List<EvaluatedHabitState>> {
-        return dao.observeAllHabitBundles().map { list ->
+        return combine(dao.observeAllHabitBundles(), uiClockTick) { list, _ ->
             val now = timeProvider.instant()
             val zone = timeProvider.zoneId()
             list.map { relation ->
@@ -140,16 +148,25 @@ class HabitRepository(
     fun observeWidgetRenderState(androidWidgetId: Int): Flow<app.kairo.core.widgets.WidgetRenderState> {
         return combine(
             dao.observeWidgetConfigByAndroidId(androidWidgetId),
-            dao.observeAllHabitBundles()
-        ) { configEntity, bundleRelations ->
+            dao.observeAllHabitBundles(),
+            uiClockTick
+        ) { configEntity, bundleRelations, _ ->
             val config = configEntity?.toDomain()
-            val bundle = config?.habitId?.let { targetId ->
-                bundleRelations.firstOrNull { it.habit.id == targetId }?.toDomain()
+            val now = timeProvider.instant()
+            val zone = timeProvider.zoneId()
+            if (config?.widgetMode == app.kairo.core.model.WidgetMode.SMART_FOCUS) {
+                val evaluatedAll = bundleRelations.map { StreakEngine.evaluate(it.toDomain(), now, zone) }
+                val spotlight = app.kairo.core.widgets.WidgetStateMapper.selectSmartFocusHabit(evaluatedAll)
+                app.kairo.core.widgets.WidgetStateMapper.map(androidWidgetId, config, spotlight)
+            } else {
+                val bundle = config?.habitId?.let { targetId ->
+                    bundleRelations.firstOrNull { it.habit.id == targetId }?.toDomain()
+                }
+                val evaluated = bundle?.let {
+                    StreakEngine.evaluate(it, now, zone)
+                }
+                app.kairo.core.widgets.WidgetStateMapper.map(androidWidgetId, config, evaluated)
             }
-            val evaluated = bundle?.let {
-                StreakEngine.evaluate(it, timeProvider.instant(), timeProvider.zoneId())
-            }
-            app.kairo.core.widgets.WidgetStateMapper.map(androidWidgetId, config, evaluated)
         }
     }
 
@@ -242,7 +259,9 @@ class HabitRepository(
                     timezoneMode = draft.timezoneMode,
                     timezoneId = draft.timezoneId,
                     createdTimestamp = existing?.createdTimestamp ?: nowMillis,
-                    updatedTimestamp = nowMillis
+                    updatedTimestamp = nowMillis,
+                    cue = draft.cue.trim(),
+                    closeReminderMinutes = draft.closeReminderMinutes.coerceIn(0, 120)
                 )
                 dao.upsertHabit(habit.toEntity())
 
@@ -423,6 +442,8 @@ class HabitRepository(
             intervalDays = latestSchedule.intervalDays,
             dailyTargetCount = latestSchedule.dailyTargetCount,
             weekStartDay = latestSchedule.weekStartDay,
+            cue = bundle.habit.cue,
+            closeReminderMinutes = bundle.habit.closeReminderMinutes,
             timeWindows = bundle.timeWindows.map {
                 TimeWindowDraft(
                     startTime = it.startTime,
@@ -604,6 +625,26 @@ class HabitRepository(
             syncListener?.onHabitMutated(habitId, completedJustNow = true)
         }
         return result
+    }
+
+    suspend fun updateLatestCompletionReflection(
+        habitId: String,
+        localDate: LocalDate,
+        note: String,
+        moodTag: String
+    ) {
+        writeMutex.withLock {
+            database.withTransaction {
+                val latest = dao.getCompletionsForDate(habitId, localDate)
+                    .maxByOrNull { it.completedAt } ?: return@withTransaction
+                dao.upsertCompletion(
+                    latest.copy(
+                        note = note.trim(),
+                        moodTag = moodTag.trim()
+                    )
+                )
+            }
+        }
     }
 
     suspend fun excuseOccurrence(habitId: String, targetDate: LocalDate, note: String = "") {

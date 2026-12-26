@@ -82,6 +82,11 @@ enum class WidgetShape(val displayName: String, val defaultRadiusDp: Int) {
     SHARP_EDITORIAL("Editorial", 8)
 }
 
+enum class WidgetMode(val displayName: String) {
+    SINGLE_HABIT("Single Habit"),
+    SMART_FOCUS("Auto Focus")
+}
+
 enum class CompletedAppearance(val displayName: String) {
     FILLED_ACCENT("Vibrant Fill"),
     CHECK_BADGE("Check Badge"),
@@ -132,7 +137,9 @@ data class Habit(
     val timezoneMode: TimezoneMode = TimezoneMode.FOLLOW_SYSTEM,
     val timezoneId: String = ZoneId.systemDefault().id,
     val createdTimestamp: Long,
-    val updatedTimestamp: Long
+    val updatedTimestamp: Long,
+    val cue: String = "",
+    val closeReminderMinutes: Int = 0
 ) {
     fun resolveZone(systemZone: ZoneId): ZoneId {
         return when (timezoneMode) {
@@ -208,7 +215,9 @@ data class HabitCompletion(
     val localDate: LocalDate,
     val completionSource: CompletionSource,
     val restored: Boolean = false,
-    val restoredAt: Long? = null
+    val restoredAt: Long? = null,
+    val note: String = "",
+    val moodTag: String = ""
 )
 
 data class StreakBreak(
@@ -255,7 +264,8 @@ data class WidgetConfig(
     val showStatusLabel: Boolean = true,
     val compactMode: Boolean = false,
     val completedAppearance: CompletedAppearance = CompletedAppearance.FILLED_ACCENT,
-    val customSettingsJson: String = "{}"
+    val customSettingsJson: String = "{}",
+    val widgetMode: WidgetMode = WidgetMode.SINGLE_HABIT
 )
 
 data class AuditEvent(
@@ -280,7 +290,8 @@ data class HabitMetrics(
     val lastStreakBreak: StreakBreak?,
     val currentWeekCompleted: Int,
     val currentWeekTarget: Int,
-    val isWeeklyTargetHabit: Boolean
+    val isWeeklyTargetHabit: Boolean,
+    val consistency14d: Float = 0f
 )
 
 data class RestorationPreview(

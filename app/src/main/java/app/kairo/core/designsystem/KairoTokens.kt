@@ -2,6 +2,7 @@ package app.kairo.core.designsystem
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -133,3 +134,29 @@ val HabitSwatchPalette: List<Long> = listOf(
     0xFFC9A6F5, // Lavender Stone
     0xFF77D5C4  // Seafoam Pine
 )
+
+object KairoSwatchUtils {
+    /**
+     * Deepens bright pastel habit accents when rendered on bright Light-theme surfaces
+     * so foreground icons and thin completion rings maintain accessible contrast.
+     */
+    fun adaptForSurface(baseColor: Color, darkTheme: Boolean): Color {
+        if (darkTheme) return baseColor
+        val lum = baseColor.luminance()
+        if (lum <= 0.30f) return baseColor
+        val factor = when {
+            lum > 0.70f -> 0.44f
+            lum > 0.50f -> 0.54f
+            else -> 0.66f
+        }
+        return Color(
+            red = (baseColor.red * factor).coerceIn(0f, 1f),
+            green = (baseColor.green * factor).coerceIn(0f, 1f),
+            blue = (baseColor.blue * factor).coerceIn(0f, 1f),
+            alpha = baseColor.alpha
+        )
+    }
+
+    fun adaptForSurface(colorHex: Long, darkTheme: Boolean): Color =
+        adaptForSurface(Color(colorHex), darkTheme)
+}

@@ -8,6 +8,7 @@ import app.kairo.core.model.FrequencyType
 import app.kairo.core.model.HabitStatus
 import app.kairo.core.model.OccurrenceStatus
 import app.kairo.core.model.TimezoneMode
+import app.kairo.core.model.WidgetMode
 import app.kairo.core.model.WidgetShape
 import app.kairo.core.model.WidgetThemePreset
 import java.time.DayOfWeek
@@ -86,4 +87,11 @@ class KairoTypeConverters {
 
     @TypeConverter
     fun toCompletedAppearance(value: String): CompletedAppearance = CompletedAppearance.valueOf(value)
+
+    @TypeConverter
+    fun fromWidgetMode(value: WidgetMode): String = value.name
+
+    @TypeConverter
+    fun toWidgetMode(value: String): WidgetMode =
+        runCatching { WidgetMode.valueOf(value) }.getOrDefault(WidgetMode.SINGLE_HABIT)
 }

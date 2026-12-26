@@ -37,7 +37,10 @@ data class EvaluatedHabitState(
     val occurrencesByDate: Map<LocalDate, HabitOccurrence>,
     val streakBreaks: List<StreakBreak>,
     val metrics: HabitMetrics,
-    val weeklyProgress: WeeklyProgressSnapshot?
+    val weeklyProgress: WeeklyProgressSnapshot?,
+    val activeExpectedCount: Int = 1,
+    val activeActualCount: Int = 0,
+    val activeWindowClosesAtMillis: Long? = null
 )
 
 object StreakEngine {
@@ -208,8 +211,16 @@ object StreakEngine {
             lastStreakBreak = lastBreak,
             currentWeekCompleted = weeklyProgress?.completedCount ?: 0,
             currentWeekTarget = weeklyProgress?.targetCount ?: 0,
-            isWeeklyTargetHabit = isWeeklyTarget
+            isWeeklyTargetHabit = isWeeklyTarget,
+            consistency14d = streakResult.consistency14d
         )
+
+        val openStrictClosesAt = if (canCompleteNow && activeBounds.hasStrictWindow) {
+            activeBounds.windowBounds
+                .filter { it.window.strictMode && !now.isBefore(it.start) && now.isBefore(it.end) }
+                .maxOfOrNull { it.end.toEpochMilli() }
+                ?: activeBounds.end.toEpochMilli()
+        } else null
 
         return EvaluatedHabitState(
             habit = habit,
@@ -223,7 +234,10 @@ object StreakEngine {
             occurrencesByDate = computedOccurrences,
             streakBreaks = streakResult.breaks,
             metrics = metrics,
-            weeklyProgress = weeklyProgress
+            weeklyProgress = weeklyProgress,
+            activeExpectedCount = activeExpected.coerceAtLeast(1),
+            activeActualCount = activeActual,
+            activeWindowClosesAtMillis = openStrictClosesAt
         )
     }
 
@@ -335,6 +349,7 @@ object StreakEngine {
         val totalRestored: Int,
         val successfulPeriods: Int,
         val completionPercentage: Float,
+        val consistency14d: Float,
         val breaks: List<StreakBreak>
     )
 
@@ -548,6 +563,21 @@ object StreakEngine {
 
         val totalCompletionEvents = maxOf(totalCompletedOrRestored, completions.size)
 
+        val windowStart = today.minusDays(13)
+        var recentDone = 0
+        var recentMissed = 0
+        for ((d, o) in occurrences) {
+            if (!d.isBefore(windowStart) && !d.isAfter(today)) {
+                when (o.status) {
+                    OccurrenceStatus.COMPLETED, OccurrenceStatus.RESTORED -> recentDone++
+                    OccurrenceStatus.MISSED -> recentMissed++
+                    else -> Unit
+                }
+            }
+        }
+        val recentDenom = recentDone + recentMissed
+        val consistency14d = if (recentDenom == 0) completionPct else (recentDone.toFloat() / recentDenom.toFloat()).coerceIn(0f, 1f)
+
         return StreakCalculationResult(
             currentStreak = runningStreak,
             longestStreak = longestStreak,
@@ -556,6 +586,7 @@ object StreakEngine {
             totalRestored = totalRestored,
             successfulPeriods = successfulPeriods,
             completionPercentage = completionPct,
+            consistency14d = consistency14d,
             breaks = resolvedBreaks.values.sortedByDescending { it.periodDate }
         )
     }

@@ -26,10 +26,12 @@ object KairoAlarmScheduler {
     private const val PREFS_NAME = "kairo_alarm_registry"
     private const val KEY_REMINDER_IDS = "scheduled_reminder_ids"
     private const val KEY_SNOOZE_KEYS = "scheduled_snooze_keys"
+    private const val KEY_CLOSE_KEYS = "scheduled_close_keys"
     private const val BOUNDARY_REQUEST_CODE = 800001
     private const val RECONCILE_WORK_NAME = "kairo_periodic_reconcile"
 
     const val EXTRA_IS_SNOOZE = "extra_is_snooze"
+    const val EXTRA_IS_CLOSE_NUDGE = "extra_is_close_nudge"
 
     fun canScheduleExactAlarms(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
@@ -102,14 +104,29 @@ object KairoAlarmScheduler {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val previousIds = prefs.getStringSet(KEY_REMINDER_IDS, emptySet()).orEmpty()
+        val previousCloseKeys = prefs.getStringSet(KEY_CLOSE_KEYS, emptySet()).orEmpty()
 
         for (oldId in previousIds) {
             cancelReminderAlarm(context, alarmManager, oldId)
+        }
+        for (oldKey in previousCloseKeys) {
+            val intent = Intent(context, ReminderAlarmReceiver::class.java)
+            val pi = PendingIntent.getBroadcast(
+                context,
+                closeNudgeRequestCode(oldKey),
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (pi != null) {
+                alarmManager.cancel(pi)
+                pi.cancel()
+            }
         }
 
         val now = timeProvider.instant()
         val zone = timeProvider.zoneId()
         val activeIds = linkedSetOf<String>()
+        val activeCloseKeys = linkedSetOf<String>()
 
         for (bundle in bundles) {
             if (bundle.habit.status != HabitStatus.ACTIVE) continue
@@ -120,6 +137,7 @@ object KairoAlarmScheduler {
                     putExtra(KairoNotificationHelper.EXTRA_HABIT_ID, bundle.habit.id)
                     putExtra(KairoNotificationHelper.EXTRA_REMINDER_ID, reminder.id)
                     putExtra(EXTRA_IS_SNOOZE, false)
+                    putExtra(EXTRA_IS_CLOSE_NUDGE, false)
                 }
                 val pi = PendingIntent.getBroadcast(
                     context,
@@ -130,8 +148,32 @@ object KairoAlarmScheduler {
                 scheduleTrigger(context, alarmManager, triggerAt.toEpochMilli(), pi)
                 activeIds += reminder.id
             }
+
+            if (bundle.habit.closeReminderMinutes > 0 && bundle.timeWindows.any { it.enabled }) {
+                val closeTrigger = nextCloseNudgeTriggerInstant(bundle, now, zone)
+                if (closeTrigger != null) {
+                    val closeKey = bundle.habit.id
+                    val intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
+                        putExtra(KairoNotificationHelper.EXTRA_HABIT_ID, bundle.habit.id)
+                        putExtra(KairoNotificationHelper.EXTRA_REMINDER_ID, "close_${bundle.habit.id}")
+                        putExtra(EXTRA_IS_SNOOZE, false)
+                        putExtra(EXTRA_IS_CLOSE_NUDGE, true)
+                    }
+                    val pi = PendingIntent.getBroadcast(
+                        context,
+                        closeNudgeRequestCode(closeKey),
+                        intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    scheduleTrigger(context, alarmManager, closeTrigger.toEpochMilli(), pi)
+                    activeCloseKeys += closeKey
+                }
+            }
         }
-        prefs.edit { putStringSet(KEY_REMINDER_IDS, activeIds) }
+        prefs.edit {
+            putStringSet(KEY_REMINDER_IDS, activeIds)
+            putStringSet(KEY_CLOSE_KEYS, activeCloseKeys)
+        }
 
         // Coalesced boundary alarm (midnight + window starts/ends)
         val nextBoundary = computeEarliestBoundaryInstant(bundles, now, zone)
@@ -256,6 +298,40 @@ object KairoAlarmScheduler {
     private fun reminderRequestCode(reminderId: String): Int {
         val h = reminderId.hashCode() and 0x3FFFFFFF
         return 100000 + (h % 500000)
+    }
+
+    fun nextCloseNudgeTriggerInstant(
+        bundle: HabitBundle,
+        now: Instant,
+        systemZone: java.time.ZoneId
+    ): Instant? {
+        val leadMinutes = bundle.habit.closeReminderMinutes
+        if (leadMinutes <= 0 || bundle.habit.status != HabitStatus.ACTIVE) return null
+        val enabledWindows = bundle.timeWindows.filter { it.enabled }
+        if (enabledWindows.isEmpty()) return null
+        val zone = bundle.habit.resolveZone(systemZone)
+        val today = now.atZone(zone).toLocalDate()
+        val candidates = mutableListOf<Instant>()
+        for (offset in 0L..7L) {
+            val date = today.plusDays(offset)
+            if (!ScheduleEvaluator.isDateWithinHabitRange(bundle.habit, date)) continue
+            if (bundle.pausePeriods.any { it.contains(date) }) continue
+            val schedule = ScheduleEvaluator.scheduleForDate(bundle.schedules, date) ?: continue
+            if (!ScheduleEvaluator.isScheduledDay(bundle.habit, schedule, date)) continue
+            val bounds = ScheduleEvaluator.computeOccurrenceBounds(date, enabledWindows, zone)
+            for (wb in bounds.windowBounds) {
+                val candidate = wb.end.minusSeconds(leadMinutes * 60L)
+                if (candidate.isAfter(now) && !candidate.isBefore(wb.start)) {
+                    candidates += candidate
+                }
+            }
+        }
+        return candidates.minOrNull()
+    }
+
+    private fun closeNudgeRequestCode(closeKey: String): Int {
+        val h = closeKey.hashCode() and 0x1FFFFFFF
+        return 810000 + (h % 180000)
     }
 
     private fun snoozeRequestCode(habitId: String, reminderId: String): Int {

@@ -67,6 +67,12 @@ fun HabitsScreen(
     today: LocalDate,
     evaluatedHabits: List<EvaluatedHabitState>,
     bundlesById: Map<String, HabitBundle>,
+    searchQuery: String = "",
+    onSearchChange: (String) -> Unit = {},
+    statusFilter: HabitFilterStatus = HabitFilterStatus.ACTIVE,
+    onStatusFilterChange: (HabitFilterStatus) -> Unit = {},
+    categoryFilter: String = "All",
+    onCategoryFilterChange: (String) -> Unit = {},
     onCreateHabit: () -> Unit,
     onEditHabit: (String) -> Unit,
     onOpenHabitDetails: (String) -> Unit,
@@ -80,9 +86,7 @@ fun HabitsScreen(
     onOpenWidgetStudio: (String) -> Unit
 ) {
     val colors = KairoTheme.colors
-    var searchQuery by remember { mutableStateOf("") }
-    var statusFilter by remember { mutableStateOf(HabitFilterStatus.ACTIVE) }
-    var categoryFilter by remember { mutableStateOf("All") }
+    var reordering by remember { mutableStateOf(false) }
 
     val categories = remember(evaluatedHabits) {
         listOf("All") + evaluatedHabits.map { it.habit.category }.distinct().sorted()
@@ -139,7 +143,7 @@ fun HabitsScreen(
         ) {
             OutlinedTextField(
                 value = searchQuery,
-                onValueChange = { searchQuery = it },
+                onValueChange = onSearchChange,
                 placeholder = { Text("Search") },
                 leadingIcon = { Icon(KairoIcons.Search, contentDescription = null) },
                 singleLine = true,
@@ -154,7 +158,14 @@ fun HabitsScreen(
                     KairoFilterPill(
                         label = st.label,
                         selected = statusFilter == st,
-                        onClick = { statusFilter = st }
+                        onClick = { onStatusFilterChange(st) }
+                    )
+                }
+                if (statusFilter == HabitFilterStatus.ACTIVE && searchQuery.isBlank() && categoryFilter == "All" && filtered.size > 1) {
+                    KairoFilterPill(
+                        label = if (reordering) "Done reordering" else "Reorder",
+                        selected = reordering,
+                        onClick = { reordering = !reordering }
                     )
                 }
             }
@@ -168,7 +179,7 @@ fun HabitsScreen(
                         KairoFilterPill(
                             label = cat,
                             selected = categoryFilter == cat,
-                            onClick = { categoryFilter = cat }
+                            onClick = { onCategoryFilterChange(cat) }
                         )
                     }
                 }
@@ -179,10 +190,24 @@ fun HabitsScreen(
 
         if (filtered.isEmpty()) {
             EmptyStateView(
-                title = "No habits",
+                title = if (evaluatedHabits.isEmpty()) "No habits" else "No matching habits",
                 body = "",
-                actionLabel = if (evaluatedHabits.isEmpty()) "Create Habit" else null,
-                onAction = if (evaluatedHabits.isEmpty()) onCreateHabit else null
+                actionLabel = when {
+                    evaluatedHabits.isEmpty() -> "Create Habit"
+                    searchQuery.isNotBlank() || categoryFilter != "All" -> "Clear filters"
+                    else -> null
+                },
+                onAction = when {
+                    evaluatedHabits.isEmpty() -> onCreateHabit
+                    searchQuery.isNotBlank() || categoryFilter != "All" -> {
+                        {
+                            onSearchChange("")
+                            onCategoryFilterChange("All")
+                            onStatusFilterChange(HabitFilterStatus.ACTIVE)
+                        }
+                    }
+                    else -> null
+                }
             )
         } else {
             LazyColumn(
@@ -192,7 +217,7 @@ fun HabitsScreen(
                 itemsIndexed(filtered, key = { _, item -> item.habit.id }) { idx, state ->
                     val bundle = bundlesById[state.habit.id]
                     val latestSchedule = bundle?.schedules?.maxByOrNull { it.scheduleVersion }
-                    val canReorder = statusFilter == HabitFilterStatus.ACTIVE && searchQuery.isBlank() && categoryFilter == "All"
+                    val canReorder = reordering && statusFilter == HabitFilterStatus.ACTIVE && searchQuery.isBlank() && categoryFilter == "All"
 
                     HabitLibraryRow(
                         state = state,
@@ -341,7 +366,7 @@ private fun HabitLibraryRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${state.metrics.currentStreak}d streak | Best ${state.metrics.longestStreak}d | ${state.habit.category}",
+                    text = "${KairoFormatters.formatHabitMomentum(state.metrics)} | Best ${KairoFormatters.formatStreakUnit(state.metrics.longestStreak, state.metrics.isWeeklyTargetHabit)} | ${state.habit.category}",
                     style = KairoTheme.typography.numericBadge,
                     color = colors.accentPrimary
                 )

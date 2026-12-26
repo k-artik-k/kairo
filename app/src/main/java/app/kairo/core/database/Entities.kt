@@ -13,6 +13,7 @@ import app.kairo.core.model.FrequencyType
 import app.kairo.core.model.HabitStatus
 import app.kairo.core.model.OccurrenceStatus
 import app.kairo.core.model.TimezoneMode
+import app.kairo.core.model.WidgetMode
 import app.kairo.core.model.WidgetShape
 import app.kairo.core.model.WidgetThemePreset
 import java.time.LocalDate
@@ -40,7 +41,9 @@ data class HabitEntity(
     val timezoneMode: TimezoneMode,
     val timezoneId: String,
     val createdTimestamp: Long,
-    val updatedTimestamp: Long
+    val updatedTimestamp: Long,
+    val cue: String = "",
+    val closeReminderMinutes: Int = 0
 )
 
 @Entity(
@@ -176,7 +179,9 @@ data class CompletionEntity(
     val localDate: LocalDate,
     val completionSource: CompletionSource,
     val restored: Boolean,
-    val restoredAt: Long?
+    val restoredAt: Long?,
+    val note: String = "",
+    val moodTag: String = ""
 )
 
 @Entity(
@@ -265,7 +270,8 @@ data class WidgetConfigEntity(
     val showStatusLabel: Boolean,
     val compactMode: Boolean,
     val completedAppearance: CompletedAppearance,
-    val customSettingsJson: String
+    val customSettingsJson: String,
+    val widgetMode: WidgetMode = WidgetMode.SINGLE_HABIT
 )
 
 @Entity(

@@ -51,6 +51,7 @@ import app.kairo.core.model.OccurrenceStatus
 import app.kairo.core.model.RestorationPreview
 import app.kairo.core.model.WidgetConfig
 import app.kairo.core.scheduling.EvaluatedHabitState
+import app.kairo.feature.common.CompletionReflectionDialog
 import app.kairo.feature.common.HabitIconBadge
 import app.kairo.feature.common.KairoFormatters
 import app.kairo.feature.common.KairoTopBar
@@ -75,6 +76,7 @@ fun HabitDetailsScreen(
     onExcuseDate: (LocalDate) -> Unit,
     onManualCompleteDate: (LocalDate) -> Unit,
     onUndoDate: (LocalDate) -> Unit,
+    onUpdateReflection: (LocalDate, String, String) -> Unit = { _, _, _ -> },
     onPreviewRestore: suspend (LocalDate) -> RestorationPreview?,
     onConfirmRestore: (LocalDate) -> Unit,
     onPause: (LocalDate, LocalDate?, String) -> Unit,
@@ -91,6 +93,7 @@ fun HabitDetailsScreen(
     var displayedMonth by remember { mutableStateOf(YearMonth.from(today)) }
     var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
     var restoreDialog by remember { mutableStateOf<RestorationPreview?>(null) }
+    var reflectionDate by remember { mutableStateOf<LocalDate?>(null) }
     var showPauseDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
@@ -133,10 +136,11 @@ fun HabitDetailsScreen(
                         Spacer(Modifier.width(KairoSpacing.sm))
                         Column(modifier = Modifier.weight(1f)) {
                             StatusPill(status = state.activeStatus)
-                            if (state.habit.description.isNotBlank()) {
+                            val anchorLine = state.habit.cue.ifBlank { state.habit.description }
+                            if (anchorLine.isNotBlank()) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = state.habit.description,
+                                    text = anchorLine,
                                     style = KairoTheme.typography.secondary,
                                     color = colors.textSecondary
                                 )
@@ -187,7 +191,9 @@ fun HabitDetailsScreen(
                         ) {
                             Text(
                                 when {
-                                    isDone -> "Done (Tap to Undo)"
+                                    state.canUndoNow && !state.canCompleteNow -> "Done (Tap to Undo)"
+                                    state.canCompleteNow && state.activeActualCount > 0 && state.activeExpectedCount > 1 ->
+                                        "Complete (${state.activeActualCount}/${state.activeExpectedCount})"
                                     state.canCompleteNow -> "Complete"
                                     state.activeStatus == OccurrenceStatus.MISSED -> "Restore"
                                     else -> state.actionBlockReason ?: "Unavailable"
@@ -214,15 +220,15 @@ fun HabitDetailsScreen(
                 HorizontalDivider(thickness = 0.5.dp, color = colors.borderMuted.copy(alpha = 0.6f))
                 Spacer(Modifier.height(KairoSpacing.md))
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    StatCell("Current", "${state.metrics.currentStreak}d", colors.accentPrimary, Modifier.weight(1f))
-                    StatCell("Longest", "${state.metrics.longestStreak}d", colors.textPrimary, Modifier.weight(1f))
-                    StatCell("Rate", "${(state.metrics.completionPercentage * 100).toInt()}%", colors.textPrimary, Modifier.weight(1f))
+                    StatCell("Current", KairoFormatters.formatHabitMomentum(state.metrics), colors.accentPrimary, Modifier.weight(1f))
+                    StatCell("Longest", KairoFormatters.formatStreakUnit(state.metrics.longestStreak, state.metrics.isWeeklyTargetHabit), colors.textPrimary, Modifier.weight(1f))
+                    StatCell("14d Stability", "${(state.metrics.consistency14d * 100).toInt()}%", colors.textPrimary, Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(KairoSpacing.sm))
                 Row(modifier = Modifier.fillMaxWidth()) {
                     StatCell("Done", "${state.metrics.totalCompletions}", colors.statusCompleted, Modifier.weight(1f))
                     StatCell("Missed", "${state.metrics.totalMissed}", colors.statusMissed, Modifier.weight(1f))
-                    StatCell("Restored", "${state.metrics.totalRestored}", colors.statusRestored, Modifier.weight(1f))
+                    StatCell("Rate", "${(state.metrics.completionPercentage * 100).toInt()}%", colors.statusRestored, Modifier.weight(1f))
                 }
             }
 
@@ -252,6 +258,7 @@ fun HabitDetailsScreen(
                         month = displayedMonth,
                         weekStartDay = weekStartDay,
                         today = today,
+                        startDate = state.habit.startDate,
                         occurrencesByDate = state.occurrencesByDate,
                         selectedDate = selectedDate,
                         onSelectDate = { date -> selectedDate = date }
@@ -260,6 +267,7 @@ fun HabitDetailsScreen(
                     val picked = selectedDate
                     if (picked != null) {
                         val occ = state.occurrencesByDate[picked]
+                        val dayCompletions = bundle.completions.filter { it.localDate == picked }
                         HorizontalDivider(thickness = 0.5.dp, color = colors.borderMuted.copy(alpha = 0.5f))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
@@ -268,9 +276,19 @@ fun HabitDetailsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(KairoFormatters.formatShortDate(picked), style = KairoTheme.typography.bodyStrong, color = colors.textPrimary)
-                                if (occ != null) StatusPill(occ.status)
+                                if (picked.isBefore(state.habit.startDate)) {
+                                    Text("Before start", style = KairoTheme.typography.metadata, color = colors.textMuted)
+                                } else if (occ != null) {
+                                    StatusPill(occ.status)
+                                }
                             }
-                            if (!picked.isAfter(today)) {
+                            val reflText = dayCompletions.lastOrNull()?.let { c ->
+                                listOf(c.moodTag, c.note).filter { it.isNotBlank() }.joinToString(": ")
+                            }.orEmpty()
+                            if (reflText.isNotBlank()) {
+                                Text(reflText, style = KairoTheme.typography.secondary, color = colors.accentPrimary)
+                            }
+                            if (!picked.isAfter(today) && !picked.isBefore(state.habit.startDate)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (occ?.status == OccurrenceStatus.MISSED) {
                                         Button(
@@ -288,11 +306,15 @@ fun HabitDetailsScreen(
                                             onClick = { onUndoDate(picked) },
                                             border = KairoButtonStyles.subtleBorder()
                                         ) { Text("Undo") }
+                                        OutlinedButton(
+                                            onClick = { reflectionDate = picked },
+                                            border = KairoButtonStyles.subtleBorder()
+                                        ) { Text("Note") }
                                     } else if (occ != null && occ.status != OccurrenceStatus.PAUSED) {
                                         Button(
                                             onClick = { onManualCompleteDate(picked) },
                                             colors = KairoButtonStyles.primary()
-                                        ) { Text("Record") }
+                                        ) { Text("Complete") }
                                     }
                                     if (occ != null && occ.status != OccurrenceStatus.EXCUSED && occ.status != OccurrenceStatus.PAUSED) {
                                         OutlinedButton(
@@ -324,7 +346,19 @@ fun HabitDetailsScreen(
                             "${KairoFormatters.formatTime(it.reminderTime)} ($kind)"
                         }
                     )
-                    DetailRow("Widgets", "${boundWidgets.size}")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenWidgetStudio),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Widgets", style = KairoTheme.typography.secondary, color = colors.textSecondary)
+                        Text(
+                            text = if (boundWidgets.isEmpty()) "Pin widget ->" else "${boundWidgets.size} pinned",
+                            style = KairoTheme.typography.bodyStrong,
+                            color = colors.accentPrimary
+                        )
+                    }
                     if (state.habit.notes.isNotBlank()) {
                         DetailRow("Notes", state.habit.notes)
                     }
@@ -472,6 +506,23 @@ fun HabitDetailsScreen(
             }
         )
     }
+
+    val reflDay = reflectionDate
+    if (reflDay != null) {
+        val latest = bundle.completions
+            .filter { it.localDate == reflDay }
+            .maxByOrNull { it.completedAt }
+        CompletionReflectionDialog(
+            habitName = state.habit.name,
+            initialNote = latest?.note.orEmpty(),
+            initialMood = latest?.moodTag.orEmpty(),
+            onDismiss = { reflectionDate = null },
+            onSave = { note, mood ->
+                onUpdateReflection(reflDay, note, mood)
+                reflectionDate = null
+            }
+        )
+    }
 }
 
 @Composable
@@ -504,6 +555,7 @@ fun HabitMonthGrid(
     month: YearMonth,
     weekStartDay: DayOfWeek,
     today: LocalDate,
+    startDate: LocalDate,
     occurrencesByDate: Map<LocalDate, HabitOccurrence>,
     selectedDate: LocalDate?,
     onSelectDate: (LocalDate) -> Unit
@@ -538,6 +590,7 @@ fun HabitMonthGrid(
                     } else {
                         val date = month.atDay(dayNum)
                         val occ = occurrencesByDate[date]
+                        val isPreStart = date.isBefore(startDate)
                         val isSelected = date == selectedDate
                         val tone = when (occ?.status) {
                             OccurrenceStatus.COMPLETED -> colors.statusCompleted
@@ -559,7 +612,13 @@ fun HabitMonthGrid(
                                 .weight(1f)
                                 .aspectRatio(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (fillAlpha > 0f) tone.copy(alpha = fillAlpha) else colors.surfaceSecondary.copy(alpha = 0.35f))
+                                .background(
+                                    when {
+                                        fillAlpha > 0f -> tone.copy(alpha = fillAlpha)
+                                        isPreStart -> colors.surfaceSecondary.copy(alpha = 0.14f)
+                                        else -> colors.surfaceSecondary.copy(alpha = 0.35f)
+                                    }
+                                )
                                 .border(
                                     width = if (isSelected) 1.5.dp else if (date == today) 1.dp else 0.dp,
                                     color = if (isSelected) colors.accentPrimary else if (date == today) colors.textSecondary else Color.Transparent,
@@ -572,7 +631,11 @@ fun HabitMonthGrid(
                                 Text(
                                     text = "$dayNum",
                                     style = KairoTheme.typography.numericBadge,
-                                    color = if (date.isAfter(today)) colors.textMuted else colors.textPrimary
+                                    color = when {
+                                        isPreStart -> colors.textMuted.copy(alpha = 0.45f)
+                                        date.isAfter(today) -> colors.textMuted
+                                        else -> colors.textPrimary
+                                    }
                                 )
                                 if (tone != Color.Transparent) {
                                     Spacer(Modifier.height(2.dp))

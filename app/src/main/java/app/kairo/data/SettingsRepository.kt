@@ -21,7 +21,9 @@ data class AppPreferences(
     val defaultWeekStartDay: DayOfWeek = DayOfWeek.MONDAY,
     val defaultSnoozeMinutes: Int = 15,
     val reducedMotionOverride: Boolean = false,
-    val pendingPinWidgetPresetJson: String? = null
+    val pendingPinWidgetPresetJson: String? = null,
+    val onboardingPinDismissed: Boolean = false,
+    val dismissedRescueToken: String = ""
 )
 
 class SettingsRepository(
@@ -33,6 +35,8 @@ class SettingsRepository(
         val DEFAULT_SNOOZE_MINUTES = intPreferencesKey("default_snooze_minutes")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion_override")
         val PENDING_PIN_WIDGET = stringPreferencesKey("pending_pin_widget_json")
+        val ONBOARDING_PIN_DISMISSED = booleanPreferencesKey("onboarding_pin_dismissed")
+        val DISMISSED_RESCUE_TOKEN = stringPreferencesKey("dismissed_rescue_token")
     }
 
     val preferences: Flow<AppPreferences> = dataStore.data.map { prefs ->
@@ -49,7 +53,9 @@ class SettingsRepository(
             defaultWeekStartDay = weekStart,
             defaultSnoozeMinutes = prefs[Keys.DEFAULT_SNOOZE_MINUTES] ?: 15,
             reducedMotionOverride = prefs[Keys.REDUCED_MOTION] ?: false,
-            pendingPinWidgetPresetJson = prefs[Keys.PENDING_PIN_WIDGET]
+            pendingPinWidgetPresetJson = prefs[Keys.PENDING_PIN_WIDGET],
+            onboardingPinDismissed = prefs[Keys.ONBOARDING_PIN_DISMISSED] ?: false,
+            dismissedRescueToken = prefs[Keys.DISMISSED_RESCUE_TOKEN] ?: ""
         )
     }
 
@@ -67,6 +73,14 @@ class SettingsRepository(
 
     suspend fun setReducedMotionOverride(enabled: Boolean) {
         dataStore.edit { it[Keys.REDUCED_MOTION] = enabled }
+    }
+
+    suspend fun setOnboardingPinDismissed(dismissed: Boolean) {
+        dataStore.edit { it[Keys.ONBOARDING_PIN_DISMISSED] = dismissed }
+    }
+
+    suspend fun setDismissedRescueToken(token: String) {
+        dataStore.edit { it[Keys.DISMISSED_RESCUE_TOKEN] = token }
     }
 
     suspend fun savePendingPinWidgetPreset(json: String?) {

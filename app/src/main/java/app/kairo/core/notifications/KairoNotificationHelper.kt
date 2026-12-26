@@ -133,7 +133,11 @@ object KairoNotificationHelper {
         habit: Habit,
         reminder: HabitReminder,
         occurrenceDate: LocalDate,
-        currentStreak: Int = 0
+        currentStreak: Int = 0,
+        canCompleteNow: Boolean = true,
+        isWeeklyTarget: Boolean = false,
+        closesAtMillis: Long? = null,
+        closingMinutesLeft: Int? = null
     ): Boolean {
         ensureChannels(context)
         if (!hasNotificationPermission(context)) return false
@@ -177,8 +181,15 @@ object KairoNotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val cueLine = habit.cue.ifBlank { habit.description }
         val title = reminder.customTitle.ifBlank { habit.name }
-        val message = reminder.customMessage.ifBlank { "Open window active" }
+        val message = when {
+            closingMinutesLeft != null -> "Window closes in ${closingMinutesLeft}m"
+            reminder.customMessage.isNotBlank() -> reminder.customMessage
+            !canCompleteNow -> "Window opens soon"
+            cueLine.isNotBlank() -> cueLine
+            else -> "Open window active"
+        }
 
         if (reminder.callEnabled) {
             val callIntent = Intent(context, HabitCallActivity::class.java).apply {
@@ -193,6 +204,10 @@ object KairoNotificationHelper {
                 putExtra(HabitCallActivity.EXTRA_STREAK, currentStreak)
                 putExtra(HabitCallActivity.EXTRA_SOUND_ON, reminder.soundEnabled)
                 putExtra(HabitCallActivity.EXTRA_VIBRATION_ON, reminder.vibrationEnabled)
+                putExtra(HabitCallActivity.EXTRA_HABIT_CUE, message)
+                putExtra(HabitCallActivity.EXTRA_CLOSES_AT_MILLIS, closesAtMillis ?: -1L)
+                putExtra(HabitCallActivity.EXTRA_IS_WEEKLY_TARGET, isWeeklyTarget)
+                putExtra(HabitCallActivity.EXTRA_CAN_COMPLETE_NOW, canCompleteNow)
             }
             val callPendingIntent = PendingIntent.getActivity(
                 context,
@@ -202,6 +217,7 @@ object KairoNotificationHelper {
             )
 
             val caller = Person.Builder().setName(title).build()
+            val answerAction = if (canCompleteNow) completePendingIntent else openPendingIntent
             val callBuilder = NotificationCompat.Builder(context, CHANNEL_CALL)
                 .setSmallIcon(R.drawable.ic_stat_kairo)
                 .setContentTitle(title)
@@ -216,7 +232,7 @@ object KairoNotificationHelper {
                     NotificationCompat.CallStyle.forIncomingCall(
                         caller,
                         snoozePendingIntent,
-                        completePendingIntent
+                        answerAction
                     )
                 )
 
@@ -241,7 +257,11 @@ object KairoNotificationHelper {
             .setPriority(
                 if (reminder.soundEnabled) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT
             )
-            .addAction(0, "Done", completePendingIntent)
+            .apply {
+                if (canCompleteNow) {
+                    addAction(0, "Done", completePendingIntent)
+                }
+            }
             .addAction(0, "Snooze ${reminder.snoozeDurationMinutes}m", snoozePendingIntent)
             .addAction(0, "Open", openPendingIntent)
 
@@ -251,6 +271,67 @@ object KairoNotificationHelper {
         } catch (_: SecurityException) {
             false
         }
+    }
+
+    fun showBlockedCompletionNotice(
+        context: Context,
+        habit: Habit,
+        reason: String
+    ) {
+        ensureChannels(context)
+        if (!hasNotificationPermission(context)) return
+        val notificationId = notificationIdForHabit(habit.id)
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_HABIT_ID, habit.id)
+        }
+        val openPendingIntent = PendingIntent.getActivity(
+            context,
+            notificationId,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = NotificationCompat.Builder(context, CHANNEL_SOUND_VIB)
+            .setSmallIcon(R.drawable.ic_stat_kairo)
+            .setContentTitle("${habit.name}: Not recorded")
+            .setContentText(reason)
+            .setContentIntent(openPendingIntent)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .addAction(0, "Open", openPendingIntent)
+
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        } catch (_: SecurityException) {
+            // Permission revoked mid-flight; ignore safely
+        }
+    }
+
+    fun launchTestCall(
+        context: Context,
+        habitName: String,
+        habitIcon: String,
+        habitColor: Long,
+        cue: String,
+        snoozeMinutes: Int,
+        soundOn: Boolean,
+        vibrationOn: Boolean
+    ) {
+        val intent = Intent(context, HabitCallActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_HABIT_ID, "__preview__")
+            putExtra(HabitCallActivity.EXTRA_IS_PREVIEW, true)
+            putExtra(HabitCallActivity.EXTRA_HABIT_NAME, habitName.ifBlank { "Morning Habit" })
+            putExtra(HabitCallActivity.EXTRA_HABIT_ICON, habitIcon)
+            putExtra(HabitCallActivity.EXTRA_HABIT_COLOR, habitColor)
+            putExtra(HabitCallActivity.EXTRA_HABIT_CUE, cue.ifBlank { "Sample habit call" })
+            putExtra(HabitCallActivity.EXTRA_STREAK, 5)
+            putExtra(EXTRA_SNOOZE_MINUTES, snoozeMinutes)
+            putExtra(HabitCallActivity.EXTRA_SOUND_ON, soundOn)
+            putExtra(HabitCallActivity.EXTRA_VIBRATION_ON, vibrationOn)
+            putExtra(HabitCallActivity.EXTRA_CAN_COMPLETE_NOW, true)
+        }
+        context.startActivity(intent)
     }
 
     fun dismissHabitNotification(context: Context, habitId: String) {

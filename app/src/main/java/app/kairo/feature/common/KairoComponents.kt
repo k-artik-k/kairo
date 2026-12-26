@@ -1,6 +1,9 @@
 package app.kairo.feature.common
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -11,9 +14,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -29,6 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,21 +44,30 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.kairo.R
 import app.kairo.core.designsystem.HabitIcons
 import app.kairo.core.designsystem.KairoButtonStyles
@@ -59,11 +75,14 @@ import app.kairo.core.designsystem.KairoCornerRadius
 import app.kairo.core.designsystem.KairoIcons
 import app.kairo.core.designsystem.KairoMotion
 import app.kairo.core.designsystem.KairoSpacing
+import app.kairo.core.designsystem.KairoSwatchUtils
 import app.kairo.core.designsystem.KairoTheme
 import app.kairo.core.model.FrequencyType
+import app.kairo.core.model.HabitMetrics
 import app.kairo.core.model.HabitSchedule
 import app.kairo.core.model.OccurrenceStatus
 import app.kairo.core.model.TimeWindow
+import app.kairo.core.scheduling.EvaluatedHabitState
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -162,17 +181,20 @@ fun HabitIconBadge(
     size: Dp = 36.dp,
     iconSize: Dp = 18.dp
 ) {
+    val isDark = KairoTheme.colors.isDark
+    val effectiveTint = KairoSwatchUtils.adaptForSurface(accentColor, isDark)
+    val bgAlpha = if (isDark) 0.14f else 0.13f
     Box(
         modifier = Modifier
             .size(size)
             .clip(RoundedCornerShape(KairoCornerRadius.xs))
-            .background(accentColor.copy(alpha = 0.14f)),
+            .background(effectiveTint.copy(alpha = bgAlpha)),
         contentAlignment = Alignment.Center
     ) {
         Image(
             painter = painterResource(HabitIcons.drawableFor(iconName)),
             contentDescription = null,
-            colorFilter = ColorFilter.tint(accentColor),
+            colorFilter = ColorFilter.tint(effectiveTint),
             modifier = Modifier.size(iconSize)
         )
     }
@@ -180,8 +202,9 @@ fun HabitIconBadge(
 
 /**
  * Minimal, unmistakable completion control:
- * - Completed / Restored: solid filled circle with crisp checkmark
- * - Available (not completed): clean hollow ring with zero checkmark
+ * - Completed / Restored: solid filled circle with crisp contrast-aware checkmark
+ * - Multi-daily partial progress: live segmented arc + actual/expected fraction
+ * - Available (not completed): clean hollow ring
  * - Upcoming / Inactive: quiet muted ring
  * - Paused / Excused: subtle horizontal bar
  */
@@ -191,11 +214,15 @@ fun HabitCheckControl(
     canComplete: Boolean,
     habitName: String,
     accentColor: Color,
+    expectedCount: Int = 1,
+    actualCount: Int = 0,
     onClick: () -> Unit
 ) {
     val colors = KairoTheme.colors
     val reducedMotion = KairoTheme.reducedMotion
+    val haptics = LocalHapticFeedback.current
     val isDone = status == OccurrenceStatus.COMPLETED || status == OccurrenceStatus.RESTORED
+    val effectiveAccent = KairoSwatchUtils.adaptForSurface(accentColor, colors.isDark)
 
     val fillTarget = when {
         status == OccurrenceStatus.RESTORED -> colors.statusRestored
@@ -207,50 +234,96 @@ fun HabitCheckControl(
         animationSpec = tween(durationMillis = if (reducedMotion) 0 else KairoMotion.fastMs),
         label = "habitCheckFill"
     )
+    val checkScale by animateFloatAsState(
+        targetValue = if (isDone) 1.06f else 1f,
+        animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "habitCheckScale"
+    )
     val ringColor = when {
         isDone -> fillColor
-        canComplete -> accentColor
+        canComplete -> effectiveAccent
         status == OccurrenceStatus.MISSED -> colors.statusMissed.copy(alpha = 0.7f)
         else -> colors.borderStrong
     }
     val desc = if (isDone) "Undo $habitName" else "Complete $habitName"
+    val showPartialArc = !isDone && expectedCount > 1 && actualCount > 0
 
     Box(
         modifier = Modifier
             .size(KairoSpacing.minTouchTarget)
             .clip(CircleShape)
-            .clickable(onClick = onClick)
+            .clickable {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onClick()
+            }
             .semantics { contentDescription = desc },
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
                 .size(28.dp)
+                .scale(checkScale)
                 .clip(CircleShape)
                 .background(fillColor)
-                .border(
-                    width = if (isDone) 0.dp else if (canComplete) 2.dp else 1.5.dp,
-                    color = ringColor,
-                    shape = CircleShape
+                .then(
+                    if (!showPartialArc) {
+                        Modifier.border(
+                            width = if (isDone) 0.dp else if (canComplete) 2.dp else 1.5.dp,
+                            color = ringColor,
+                            shape = CircleShape
+                        )
+                    } else Modifier
                 ),
             contentAlignment = Alignment.Center
         ) {
-            when {
-                isDone -> {
-                    Icon(
-                        imageVector = KairoIcons.Check,
-                        contentDescription = null,
-                        tint = Color(0xFF101311),
-                        modifier = Modifier.size(16.dp)
+            if (showPartialArc) {
+                val track = colors.borderStrong
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokePx = 2.5.dp.toPx()
+                    val inset = strokePx / 2f
+                    val arcSize = Size(size.width - strokePx, size.height - strokePx)
+                    drawArc(
+                        color = track,
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = strokePx)
+                    )
+                    drawArc(
+                        color = effectiveAccent,
+                        startAngle = -90f,
+                        sweepAngle = 360f * (actualCount.toFloat() / expectedCount.toFloat()).coerceIn(0f, 1f),
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
                     )
                 }
-                status == OccurrenceStatus.PAUSED || status == OccurrenceStatus.EXCUSED -> {
-                    Box(
-                        modifier = Modifier
-                            .width(10.dp)
-                            .height(2.dp)
-                            .background(colors.textMuted)
-                    )
+                Text(
+                    text = "$actualCount/$expectedCount",
+                    style = KairoTheme.typography.metadata.copy(fontSize = 9.sp),
+                    color = effectiveAccent
+                )
+            } else {
+                when {
+                    isDone -> {
+                        Icon(
+                            imageVector = KairoIcons.Check,
+                            contentDescription = null,
+                            tint = colors.onAccentPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    status == OccurrenceStatus.PAUSED || status == OccurrenceStatus.EXCUSED -> {
+                        Box(
+                            modifier = Modifier
+                                .width(10.dp)
+                                .height(2.dp)
+                                .background(colors.textMuted)
+                        )
+                    }
                 }
             }
         }
@@ -344,6 +417,7 @@ fun EmptyStateView(
     title: String,
     body: String,
     modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
@@ -355,33 +429,52 @@ fun EmptyStateView(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(KairoSpacing.xs)
     ) {
-        Canvas(modifier = Modifier.size(44.dp)) {
-            drawArc(
-                color = colors.borderStrong,
-                startAngle = 20f,
-                sweepAngle = 260f,
-                useCenter = false,
-                style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
-            )
-            drawArc(
-                color = colors.accentPrimary,
-                startAngle = -68f,
-                sweepAngle = 72f,
-                useCenter = false,
-                style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round)
-            )
+        if (icon != null) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceSecondary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = colors.accentPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        } else {
+            Canvas(modifier = Modifier.size(44.dp)) {
+                drawArc(
+                    color = colors.borderStrong,
+                    startAngle = 20f,
+                    sweepAngle = 260f,
+                    useCenter = false,
+                    style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = colors.accentPrimary,
+                    startAngle = -68f,
+                    sweepAngle = 72f,
+                    useCenter = false,
+                    style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
         }
         Spacer(Modifier.height(2.dp))
         Text(
             text = title,
             style = KairoTheme.typography.sectionTitle,
-            color = colors.textPrimary
+            color = colors.textPrimary,
+            textAlign = TextAlign.Center
         )
         if (body.isNotBlank()) {
             Text(
                 text = body,
                 style = KairoTheme.typography.secondary,
-                color = colors.textSecondary
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center
             )
         }
         if (actionLabel != null && onAction != null) {
@@ -395,6 +488,62 @@ fun EmptyStateView(
             }
         }
     }
+}
+
+val KAIRO_MOOD_TAGS: List<String> = listOf("Focused", "Energized", "Steady", "Tough", "Rushed")
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CompletionReflectionDialog(
+    habitName: String,
+    initialNote: String,
+    initialMood: String,
+    onDismiss: () -> Unit,
+    onSave: (note: String, moodTag: String) -> Unit
+) {
+    val colors = KairoTheme.colors
+    var note by remember { mutableStateOf(initialNote) }
+    var mood by remember { mutableStateOf(initialMood) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surfacePrimary,
+        title = {
+            Text("Check-in: $habitName", style = KairoTheme.typography.sectionTitle, color = colors.textPrimary)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(KairoSpacing.sm)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    KAIRO_MOOD_TAGS.forEach { tag ->
+                        KairoFilterPill(
+                            label = tag,
+                            selected = mood == tag,
+                            onClick = { mood = if (mood == tag) "" else tag }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Note") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(note, mood) },
+                colors = KairoButtonStyles.primary()
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = colors.textSecondary) }
+        }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -509,4 +658,28 @@ object KairoFormatters {
 
     fun dayShortLabel(day: DayOfWeek): String =
         day.getDisplayName(TextStyle.SHORT, Locale.getDefault())
+
+    fun formatStreakUnit(value: Int, isWeeklyTarget: Boolean): String =
+        if (isWeeklyTarget) "${value}w" else "${value}d"
+
+    fun formatHabitMomentum(metrics: HabitMetrics): String {
+        return when {
+            metrics.isWeeklyTargetHabit && metrics.currentStreak == 0 && metrics.currentWeekCompleted > 0 ->
+                "${metrics.currentWeekCompleted}/${metrics.currentWeekTarget} wk"
+            metrics.isWeeklyTargetHabit -> "${metrics.currentStreak}w"
+            else -> "${metrics.currentStreak}d"
+        }
+    }
+
+    fun formatBestActive(evaluated: EvaluatedHabitState?): String {
+        if (evaluated == null) return "0d"
+        return formatHabitMomentum(evaluated.metrics)
+    }
+
+    fun formatMinutesLeft(closesAtMillis: Long?, nowMillis: Long): String? {
+        val target = closesAtMillis ?: return null
+        val mins = ((target - nowMillis) / 60_000L).coerceAtLeast(0L)
+        if (mins > 180L) return null
+        return if (mins < 60L) "Closes ${mins}m" else "Closes ${mins / 60}h ${mins % 60}m"
+    }
 }

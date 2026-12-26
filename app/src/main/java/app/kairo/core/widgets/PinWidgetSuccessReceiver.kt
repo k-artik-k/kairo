@@ -7,6 +7,7 @@ import android.content.Intent
 import app.kairo.KairoApplication
 import app.kairo.core.model.CompletedAppearance
 import app.kairo.core.model.WidgetConfig
+import app.kairo.core.model.WidgetMode
 import app.kairo.core.model.WidgetShape
 import app.kairo.core.model.WidgetThemePreset
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +29,8 @@ data class PendingPinWidgetDraft(
     val showStreak: Boolean,
     val showStatusLabel: Boolean,
     val compactMode: Boolean,
-    val completedAppearance: String
+    val completedAppearance: String,
+    val widgetMode: String = WidgetMode.SINGLE_HABIT.name
 )
 
 class PinWidgetSuccessReceiver : BroadcastReceiver() {
@@ -64,7 +66,10 @@ class PinWidgetSuccessReceiver : BroadcastReceiver() {
                         compactMode = draft.compactMode,
                         completedAppearance = runCatching {
                             CompletedAppearance.valueOf(draft.completedAppearance)
-                        }.getOrDefault(CompletedAppearance.FILLED_ACCENT)
+                        }.getOrDefault(CompletedAppearance.FILLED_ACCENT),
+                        widgetMode = runCatching {
+                            WidgetMode.valueOf(draft.widgetMode)
+                        }.getOrDefault(WidgetMode.SINGLE_HABIT)
                     )
                     app.container.habitRepository.saveWidgetConfig(config)
                     KairoWidgetUpdater.updateSingleWidget(context, appWidgetId)

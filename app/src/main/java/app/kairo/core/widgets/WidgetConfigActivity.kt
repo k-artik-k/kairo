@@ -14,18 +14,24 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -48,6 +54,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import app.kairo.KairoApplication
 import app.kairo.core.designsystem.HabitSwatchPalette
@@ -60,6 +68,7 @@ import app.kairo.core.model.CompletedAppearance
 import app.kairo.core.model.HabitStatus
 import app.kairo.core.model.OccurrenceStatus
 import app.kairo.core.model.WidgetConfig
+import app.kairo.core.model.WidgetMode
 import app.kairo.core.model.WidgetShape
 import app.kairo.core.model.WidgetThemePreset
 import app.kairo.data.HabitDraft
@@ -109,6 +118,7 @@ class WidgetConfigActivity : ComponentActivity() {
                 var previewSize by remember { mutableStateOf(WidgetPreviewSize.MEDIUM) }
                 var previewDone by remember { mutableStateOf(false) }
                 var showQuickCreate by remember { mutableStateOf(false) }
+                var showMoreCustom by remember { mutableStateOf(false) }
                 var quickName by remember { mutableStateOf("") }
                 val scope = rememberCoroutineScope()
 
@@ -139,7 +149,10 @@ class WidgetConfigActivity : ComponentActivity() {
                                     compactMode = draft.compactMode,
                                     completedAppearance = runCatching {
                                         CompletedAppearance.valueOf(draft.completedAppearance)
-                                    }.getOrDefault(CompletedAppearance.FILLED_ACCENT)
+                                    }.getOrDefault(CompletedAppearance.FILLED_ACCENT),
+                                    widgetMode = runCatching {
+                                        WidgetMode.valueOf(draft.widgetMode)
+                                    }.getOrDefault(WidgetMode.SINGLE_HABIT)
                                 )
                             } else {
                                 config.copy(habitId = activeHabits.firstOrNull()?.habit?.id)
@@ -151,14 +164,18 @@ class WidgetConfigActivity : ComponentActivity() {
                     }
                 }
 
-                val selectedHabitState = activeHabits.firstOrNull { it.habit.id == config.habitId }
-                    ?: activeHabits.firstOrNull()
+                val selectedHabitState = if (config.widgetMode == WidgetMode.SMART_FOCUS) {
+                    WidgetStateMapper.selectSmartFocusHabit(activeHabits) ?: activeHabits.firstOrNull()
+                } else {
+                    activeHabits.firstOrNull { it.habit.id == config.habitId } ?: activeHabits.firstOrNull()
+                }
 
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(KairoTheme.colors.background)
                         .statusBarsPadding()
+                        .imePadding()
                         .navigationBarsPadding()
                 ) {
                     Text(
@@ -230,6 +247,23 @@ class WidgetConfigActivity : ComponentActivity() {
                                         onValueChange = { quickName = it },
                                         label = { Text("Name") },
                                         singleLine = true,
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                        keyboardActions = KeyboardActions(onDone = {
+                                            if (quickName.isNotBlank()) {
+                                                scope.launch {
+                                                    val newId = repo.saveHabit(
+                                                        HabitDraft(
+                                                            name = quickName.trim(),
+                                                            startDate = app.container.timeProvider.localDate(),
+                                                            timezoneId = ZoneId.systemDefault().id
+                                                        )
+                                                    )
+                                                    config = config.copy(widgetMode = WidgetMode.SINGLE_HABIT, habitId = newId)
+                                                    quickName = ""
+                                                    showQuickCreate = false
+                                                }
+                                            }
+                                        }),
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     Button(
@@ -262,11 +296,16 @@ class WidgetConfigActivity : ComponentActivity() {
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(KairoSpacing.xs)
                                 ) {
+                                    SelectableTag(
+                                        label = "Auto Focus",
+                                        selected = config.widgetMode == WidgetMode.SMART_FOCUS,
+                                        onClick = { config = config.copy(widgetMode = WidgetMode.SMART_FOCUS, habitId = null) }
+                                    )
                                     activeHabits.forEach { state ->
                                         SelectableTag(
                                             label = state.habit.name,
-                                            selected = selectedHabitState?.habit?.id == state.habit.id,
-                                            onClick = { config = config.copy(habitId = state.habit.id) }
+                                            selected = config.widgetMode == WidgetMode.SINGLE_HABIT && selectedHabitState?.habit?.id == state.habit.id,
+                                            onClick = { config = config.copy(widgetMode = WidgetMode.SINGLE_HABIT, habitId = state.habit.id) }
                                         )
                                     }
                                 }
@@ -275,9 +314,10 @@ class WidgetConfigActivity : ComponentActivity() {
 
                         Column(verticalArrangement = Arrangement.spacedBy(KairoSpacing.xs)) {
                             Text("Preset", style = KairoTheme.typography.sectionTitle, color = KairoTheme.colors.textPrimary)
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(KairoSpacing.xs)
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(KairoSpacing.xs),
+                                verticalArrangement = Arrangement.spacedBy(KairoSpacing.xs)
                             ) {
                                 WidgetThemePreset.entries.forEach { preset ->
                                     SelectableTag(
@@ -300,10 +340,23 @@ class WidgetConfigActivity : ComponentActivity() {
                             }
                         }
 
-                        WidgetCustomizationControls(
-                            config = config,
-                            onChange = { config = it }
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(KairoSpacing.minTouchTarget)
+                                .clickable { showMoreCustom = !showMoreCustom },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Customize appearance", style = KairoTheme.typography.bodyStrong, color = KairoTheme.colors.textPrimary)
+                            Text(if (showMoreCustom) "Hide" else "Show", style = KairoTheme.typography.metadata, color = KairoTheme.colors.accentPrimary)
+                        }
+                        if (showMoreCustom) {
+                            WidgetCustomizationControls(
+                                config = config,
+                                onChange = { config = it }
+                            )
+                        }
                     }
 
                     HorizontalDivider(color = KairoTheme.colors.borderMuted.copy(alpha = 0.6f))
@@ -323,7 +376,7 @@ class WidgetConfigActivity : ComponentActivity() {
                         }
                         Button(
                             onClick = {
-                                val targetHabitId = selectedHabitState?.habit?.id ?: return@Button
+                                val targetHabitId = if (config.widgetMode == WidgetMode.SMART_FOCUS) null else selectedHabitState?.habit?.id ?: return@Button
                                 val finalConfig = config.copy(
                                     id = "wcfg_$appWidgetId",
                                     androidWidgetId = appWidgetId,
@@ -337,7 +390,7 @@ class WidgetConfigActivity : ComponentActivity() {
                                     finish()
                                 }
                             },
-                            enabled = selectedHabitState != null,
+                            enabled = config.widgetMode == WidgetMode.SMART_FOCUS || selectedHabitState != null,
                             colors = KairoButtonStyles.primary(),
                             modifier = Modifier.weight(1.5f).height(KairoSpacing.minTouchTarget)
                         ) {
@@ -483,11 +536,12 @@ private fun ToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(KairoSpacing.minTouchTarget),
+            .height(KairoSpacing.minTouchTarget)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(text = label, style = KairoTheme.typography.body, color = KairoTheme.colors.textPrimary)
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -28,6 +29,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,8 +38,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.kairo.BuildConfig
 import app.kairo.core.backup.BackupInspectResult
 import app.kairo.core.backup.BackupPreviewSummary
 import app.kairo.core.backup.BackupRestoreMode
@@ -74,15 +81,32 @@ fun SettingsScreen(
 ) {
     val colors = KairoTheme.colors
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
     var hasNotifPerm by remember { mutableStateOf(KairoNotificationHelper.hasNotificationPermission(context)) }
+    var exactAllowed by remember { mutableStateOf(KairoAlarmScheduler.canScheduleExactAlarms(context)) }
+    var fullScreenAllowed by remember { mutableStateOf(KairoNotificationHelper.canUseFullScreenCalls(context)) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotifPerm = KairoNotificationHelper.hasNotificationPermission(context)
+                exactAllowed = KairoAlarmScheduler.canScheduleExactAlarms(context)
+                fullScreenAllowed = KairoNotificationHelper.canUseFullScreenCalls(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasNotifPerm = granted
     }
 
     var showExportDialog by remember { mutableStateOf(false) }
     var exportPassword by remember { mutableStateOf("") }
+    var confirmExportPassword by remember { mutableStateOf("") }
     var pendingExportPassword by remember { mutableStateOf<String?>(null) }
 
     var pendingImportBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -90,6 +114,7 @@ fun SettingsScreen(
     var importPassword by remember { mutableStateOf("") }
     var importError by remember { mutableStateOf<String?>(null) }
     var previewState by remember { mutableStateOf<Pair<BackupPreviewSummary, KairoBackupPayload>?>(null) }
+    var confirmingReplace by remember { mutableStateOf<Pair<BackupPreviewSummary, KairoBackupPayload>?>(null) }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -192,12 +217,19 @@ fun SettingsScreen(
                     }
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(KairoSpacing.minTouchTarget),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(KairoSpacing.minTouchTarget)
+                        .toggleable(
+                            value = preferences.reducedMotionOverride,
+                            role = Role.Switch,
+                            onValueChange = onReducedMotionChange
+                        ),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Reduce motion", style = KairoTheme.typography.body, color = colors.textPrimary)
-                    Switch(checked = preferences.reducedMotionOverride, onCheckedChange = onReducedMotionChange)
+                    Switch(checked = preferences.reducedMotionOverride, onCheckedChange = null)
                 }
             }
 
@@ -235,36 +267,61 @@ fun SettingsScreen(
                     status = if (hasNotifPerm) "Allowed" else "Off",
                     isOk = hasNotifPerm,
                     showAction = !hasNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
-                    onAction = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                    onAction = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
                 )
 
-                val exactAllowed = KairoAlarmScheduler.canScheduleExactAlarms(context)
                 PermissionRow(
                     label = "Exact alarms",
                     status = if (exactAllowed) "Allowed" else "Fallback",
                     isOk = exactAllowed,
                     showAction = !exactAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
                     onAction = {
-                        runCatching { context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)) }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            runCatching { context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)) }
+                        }
                     }
                 )
 
-                val fullScreenAllowed = KairoNotificationHelper.canUseFullScreenCalls(context)
                 PermissionRow(
                     label = "Habit call screen",
                     status = if (fullScreenAllowed) "Allowed" else "Banner only",
                     isOk = fullScreenAllowed,
                     showAction = !fullScreenAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
                     onAction = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
-                                    data = Uri.parse("package:${context.packageName}")
-                                }
-                            )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                                        data = Uri.parse("package:${context.packageName}")
+                                    }
+                                )
+                            }
                         }
                     }
                 )
+
+                OutlinedButton(
+                    onClick = {
+                        KairoNotificationHelper.launchTestCall(
+                            context = context,
+                            habitName = "Morning Gym",
+                            habitIcon = "dumbbell",
+                            habitColor = 0xFFC7E86AL,
+                            cue = "Sample offline habit call alert",
+                            snoozeMinutes = preferences.defaultSnoozeMinutes,
+                            soundOn = true,
+                            vibrationOn = true
+                        )
+                    },
+                    border = KairoButtonStyles.subtleBorder(),
+                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                ) {
+                    Text("Test Habit Call", style = KairoTheme.typography.metadata, color = colors.accentPrimary)
+                }
             }
 
             HorizontalDivider(thickness = 0.5.dp, color = colors.borderMuted.copy(alpha = 0.6f))
@@ -274,6 +331,7 @@ fun SettingsScreen(
                 Button(
                     onClick = {
                         exportPassword = ""
+                        confirmExportPassword = ""
                         showExportDialog = true
                     },
                     colors = KairoButtonStyles.primary(),
@@ -302,7 +360,7 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Kairo 1.0.0", style = KairoTheme.typography.secondary, color = colors.textSecondary)
+                Text("Kairo ${BuildConfig.VERSION_NAME}", style = KairoTheme.typography.secondary, color = colors.textSecondary)
                 Text("Offline", style = KairoTheme.typography.metadata, color = colors.accentPrimary)
             }
 
@@ -311,19 +369,41 @@ fun SettingsScreen(
     }
 
     if (showExportDialog) {
+        val passwordsMismatch = exportPassword.isNotEmpty() && exportPassword != confirmExportPassword
         AlertDialog(
             onDismissRequest = { showExportDialog = false },
             containerColor = colors.surfacePrimary,
             title = { Text("Export Backup", color = colors.textPrimary) },
             text = {
-                OutlinedTextField(
-                    value = exportPassword,
-                    onValueChange = { exportPassword = it },
-                    label = { Text("Optional password") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = exportPassword,
+                        onValueChange = { exportPassword = it },
+                        label = { Text("Optional password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (exportPassword.isNotEmpty()) {
+                        OutlinedTextField(
+                            value = confirmExportPassword,
+                            onValueChange = { confirmExportPassword = it },
+                            label = { Text("Confirm password") },
+                            isError = passwordsMismatch,
+                            supportingText = if (passwordsMismatch) {
+                                { Text("Passwords do not match", color = colors.statusMissed) }
+                            } else null,
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = "AES-GCM encrypted locally. Lost passwords cannot be recovered.",
+                            style = KairoTheme.typography.metadata,
+                            color = colors.accentSecondary
+                        )
+                    }
+                }
             },
             confirmButton = {
                 Button(
@@ -333,6 +413,7 @@ fun SettingsScreen(
                         val ext = if (pendingExportPassword != null) "kairo-encrypted.json" else "kairo-backup.json"
                         exportJsonLauncher.launch(ext)
                     },
+                    enabled = !passwordsMismatch,
                     colors = KairoButtonStyles.primary()
                 ) { Text("Save") }
             },
@@ -397,8 +478,13 @@ fun SettingsScreen(
             title = { Text("Import Backup", color = colors.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(KairoFormatters.formatShortDate(exportedDate), color = colors.textSecondary)
+                    Text("Exported ${KairoFormatters.formatShortDate(exportedDate)}", color = colors.textSecondary)
                     Text("${summary.habitCount} habits, ${summary.completionCount} completions", color = colors.textPrimary)
+                    Text(
+                        "${summary.missedCount} missed | ${summary.restoredCount} restored | ${summary.streakBreakCount} breaks",
+                        style = KairoTheme.typography.secondary,
+                        color = colors.textSecondary
+                    )
                     if (summary.earliestDate != null && summary.latestDate != null) {
                         Text("${summary.earliestDate} to ${summary.latestDate}", style = KairoTheme.typography.metadata, color = colors.accentPrimary)
                     }
@@ -420,12 +506,8 @@ fun SettingsScreen(
 
                     Button(
                         onClick = {
-                            scope.launch {
-                                backupManager.restoreBackup(payload, BackupRestoreMode.REPLACE)
-                                onAfterBackupRestored()
-                                previewState = null
-                                onFeedbackMessage("Restored backup")
-                            }
+                            confirmingReplace = readyPreview
+                            previewState = null
                         },
                         colors = KairoButtonStyles.destructive()
                     ) { Text("Replace") }
@@ -433,6 +515,38 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { previewState = null }) { Text("Cancel", color = colors.textSecondary) }
+            }
+        )
+    }
+
+    val replaceTarget = confirmingReplace
+    if (replaceTarget != null) {
+        val (summary, payload) = replaceTarget
+        AlertDialog(
+            onDismissRequest = { confirmingReplace = null },
+            containerColor = colors.surfacePrimary,
+            title = { Text("Confirm Replace?", color = colors.textPrimary) },
+            text = {
+                Text(
+                    "Clears all current local habits and replaces them with ${summary.habitCount} backed-up habits.",
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            backupManager.restoreBackup(payload, BackupRestoreMode.REPLACE)
+                            onAfterBackupRestored()
+                            confirmingReplace = null
+                            onFeedbackMessage("Restored backup")
+                        }
+                    },
+                    colors = KairoButtonStyles.destructive()
+                ) { Text("Replace All") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingReplace = null }) { Text("Cancel", color = colors.textSecondary) }
             }
         )
     }

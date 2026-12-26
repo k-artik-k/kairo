@@ -85,10 +85,15 @@ class HabitCallActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val habitId = intent.getStringExtra(KairoNotificationHelper.EXTRA_HABIT_ID).orEmpty()
+        val isPreview = intent.getBooleanExtra(EXTRA_IS_PREVIEW, false)
         val habitName = intent.getStringExtra(EXTRA_HABIT_NAME) ?: "Habit"
         val habitIcon = intent.getStringExtra(EXTRA_HABIT_ICON) ?: "dumbbell"
         val habitColor = intent.getLongExtra(EXTRA_HABIT_COLOR, 0xFFC7E86AL)
+        val habitCue = intent.getStringExtra(EXTRA_HABIT_CUE).orEmpty()
         val streak = intent.getIntExtra(EXTRA_STREAK, 0)
+        val isWeeklyTarget = intent.getBooleanExtra(EXTRA_IS_WEEKLY_TARGET, false)
+        val closesAtMillis = intent.getLongExtra(EXTRA_CLOSES_AT_MILLIS, -1L).takeIf { it > 0L }
+        val canCompleteNow = intent.getBooleanExtra(EXTRA_CAN_COMPLETE_NOW, true)
         val reminderId = intent.getStringExtra(KairoNotificationHelper.EXTRA_REMINDER_ID) ?: "call"
         val snoozeMinutes = intent.getIntExtra(KairoNotificationHelper.EXTRA_SNOOZE_MINUTES, 15)
         val occDateStr = intent.getStringExtra(KairoNotificationHelper.EXTRA_OCCURRENCE_DATE)
@@ -105,17 +110,27 @@ class HabitCallActivity : ComponentActivity() {
         val app = applicationContext as KairoApplication
         setContent {
             val prefs = app.container.currentPreferencesSnapshot()
-            val liveHabit by app.container.habitRepository
-                .observeEvaluatedHabit(habitId)
-                .collectAsState(initial = null)
-            val isCompletedElsewhere = liveHabit?.activeStatus == OccurrenceStatus.COMPLETED ||
-                liveHabit?.activeStatus == OccurrenceStatus.RESTORED
+            val liveHabit by if (isPreview) {
+                androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(null) }
+            } else {
+                app.container.habitRepository
+                    .observeEvaluatedHabit(habitId)
+                    .collectAsState(initial = null)
+            }
+            val isCompletedElsewhere = !isPreview && (
+                liveHabit?.activeStatus == OccurrenceStatus.COMPLETED ||
+                    liveHabit?.activeStatus == OccurrenceStatus.RESTORED
+                )
 
             LaunchedEffect(isCompletedElsewhere) {
                 if (isCompletedElsewhere) {
                     stopRinging()
                     finish()
                 }
+            }
+
+            val minsRemaining = closesAtMillis?.let {
+                ((it - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0L)
             }
 
             KairoTheme(darkTheme = true, userReducedMotion = prefs.reducedMotionOverride) {
@@ -128,35 +143,56 @@ class HabitCallActivity : ComponentActivity() {
                 IncomingHabitCallScreen(
                     habitName = habitName,
                     habitIcon = habitIcon,
+                    habitCue = habitCue,
                     accent = Color(habitColor),
                     streak = streak,
+                    isWeeklyTarget = isWeeklyTarget,
+                    minsRemaining = minsRemaining,
                     snoozeMinutes = snoozeMinutes,
+                    canCompleteNow = canCompleteNow,
+                    isPreview = isPreview,
                     onAnswerComplete = {
                         stopRinging()
+                        if (isPreview) {
+                            finish()
+                            return@IncomingHabitCallScreen
+                        }
                         val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && km?.isKeyguardLocked == true) {
                             runCatching { km.requestDismissKeyguard(this@HabitCallActivity, null) }
                         }
                         lifecycleScope.launch {
                             val occDate = occDateStr?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                            app.container.habitRepository.completeHabit(
+                            when (val res = app.container.habitRepository.completeHabit(
                                 habitId = habitId,
                                 source = CompletionSource.NOTIFICATION,
                                 targetDate = occDate
-                            )
-                            KairoNotificationHelper.dismissHabitNotification(this@HabitCallActivity, habitId)
-                            KairoAlarmScheduler.cancelSnoozesForHabit(this@HabitCallActivity, habitId)
+                            )) {
+                                is app.kairo.data.ToggleResult.Blocked -> {
+                                    app.container.habitRepository.getEvaluatedHabit(habitId)?.habit?.let { h ->
+                                        KairoNotificationHelper.showBlockedCompletionNotice(this@HabitCallActivity, h, res.reason)
+                                    }
+                                }
+                                else -> {
+                                    KairoNotificationHelper.dismissHabitNotification(this@HabitCallActivity, habitId)
+                                    KairoAlarmScheduler.cancelSnoozesForHabit(this@HabitCallActivity, habitId)
+                                }
+                            }
                             finish()
                         }
                     },
-                    onDeclineSnooze = {
+                    onDeclineSnooze = { mins ->
                         stopRinging()
+                        if (isPreview) {
+                            finish()
+                            return@IncomingHabitCallScreen
+                        }
                         KairoNotificationHelper.dismissHabitNotification(this@HabitCallActivity, habitId)
                         KairoAlarmScheduler.scheduleSnooze(
                             context = this@HabitCallActivity,
                             habitId = habitId,
                             reminderId = reminderId,
-                            snoozeMinutes = snoozeMinutes,
+                            snoozeMinutes = mins,
                             now = app.container.timeProvider.instant()
                         )
                         finish()
@@ -225,6 +261,11 @@ class HabitCallActivity : ComponentActivity() {
         const val EXTRA_STREAK = "extra_streak"
         const val EXTRA_SOUND_ON = "extra_sound_on"
         const val EXTRA_VIBRATION_ON = "extra_vibration_on"
+        const val EXTRA_HABIT_CUE = "extra_habit_cue"
+        const val EXTRA_CLOSES_AT_MILLIS = "extra_closes_at_millis"
+        const val EXTRA_IS_WEEKLY_TARGET = "extra_is_weekly_target"
+        const val EXTRA_CAN_COMPLETE_NOW = "extra_can_complete_now"
+        const val EXTRA_IS_PREVIEW = "extra_is_preview"
     }
 }
 
@@ -232,11 +273,16 @@ class HabitCallActivity : ComponentActivity() {
 private fun IncomingHabitCallScreen(
     habitName: String,
     habitIcon: String,
+    habitCue: String,
     accent: Color,
     streak: Int,
+    isWeeklyTarget: Boolean,
+    minsRemaining: Long?,
     snoozeMinutes: Int,
+    canCompleteNow: Boolean,
+    isPreview: Boolean,
     onAnswerComplete: () -> Unit,
-    onDeclineSnooze: () -> Unit
+    onDeclineSnooze: (Int) -> Unit
 ) {
     val colors = KairoTheme.colors
     val reducedMotion = KairoTheme.reducedMotion
@@ -270,7 +316,7 @@ private fun IncomingHabitCallScreen(
         ) {
             Spacer(Modifier.height(KairoSpacing.xl))
             Text(
-                text = "HABIT CALL",
+                text = if (isPreview) "HABIT CALL PREVIEW" else "HABIT CALL",
                 style = KairoTheme.typography.metadata,
                 color = accent
             )
@@ -279,11 +325,22 @@ private fun IncomingHabitCallScreen(
                 style = KairoTheme.typography.display,
                 color = colors.textPrimary
             )
-            if (streak > 0) {
+            if (habitCue.isNotBlank()) {
                 Text(
-                    text = "${streak}d streak",
-                    style = KairoTheme.typography.numericBadge,
+                    text = habitCue,
+                    style = KairoTheme.typography.secondary,
                     color = colors.textSecondary
+                )
+            }
+            val metaParts = buildList {
+                if (streak > 0) add(if (isWeeklyTarget) "${streak}w streak" else "${streak}d streak")
+                if (minsRemaining != null && minsRemaining <= 120L) add("Closes in ${minsRemaining}m")
+            }
+            if (metaParts.isNotEmpty()) {
+                Text(
+                    text = metaParts.joinToString(" | "),
+                    style = KairoTheme.typography.numericBadge,
+                    color = if (minsRemaining != null && minsRemaining <= 30L) colors.accentSecondary else colors.textSecondary
                 )
             }
         }
@@ -311,59 +368,75 @@ private fun IncomingHabitCallScreen(
             )
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = KairoSpacing.lg),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(KairoSpacing.md)
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(colors.statusMissed)
-                        .clickable(onClick = onDeclineSnooze)
-                        .semantics { contentDescription = "Snooze $snoozeMinutes minutes" },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = KairoIcons.Pause,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
+            if (!isPreview && snoozeMinutes > 5) {
                 Text(
-                    text = "Snooze ${snoozeMinutes}m",
-                    style = KairoTheme.typography.secondary,
-                    color = colors.textSecondary
+                    text = "Quick snooze 5m",
+                    style = KairoTheme.typography.metadata,
+                    color = colors.textSecondary,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { onDeclineSnooze(5) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
                 )
             }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(colors.accentPrimary)
-                        .clickable(onClick = onAnswerComplete)
-                        .semantics { contentDescription = "Answer and complete $habitName" },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = KairoIcons.Check,
-                        contentDescription = null,
-                        tint = colors.onAccentPrimary,
-                        modifier = Modifier.size(30.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = KairoSpacing.lg),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(CircleShape)
+                            .background(colors.statusMissed)
+                            .clickable { onDeclineSnooze(snoozeMinutes) }
+                            .semantics { contentDescription = "Snooze $snoozeMinutes minutes" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = KairoIcons.Snooze,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Text(
+                        text = if (isPreview) "Dismiss" else "Snooze ${snoozeMinutes}m",
+                        style = KairoTheme.typography.secondary,
+                        color = colors.textSecondary
                     )
                 }
-                Text(
-                    text = "Complete",
-                    style = KairoTheme.typography.secondary,
-                    color = colors.textPrimary
-                )
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(CircleShape)
+                            .background(if (canCompleteNow) colors.accentPrimary else colors.surfaceElevated)
+                            .clickable(onClick = onAnswerComplete)
+                            .semantics { contentDescription = if (canCompleteNow) "Answer and complete $habitName" else "Dismiss" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (canCompleteNow) KairoIcons.Check else KairoIcons.Back,
+                            contentDescription = null,
+                            tint = if (canCompleteNow) colors.onAccentPrimary else colors.textPrimary,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                    Text(
+                        text = if (canCompleteNow) "Complete" else "Close",
+                        style = KairoTheme.typography.secondary,
+                        color = colors.textPrimary
+                    )
+                }
             }
         }
     }

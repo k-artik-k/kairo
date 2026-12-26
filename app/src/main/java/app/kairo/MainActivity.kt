@@ -14,18 +14,21 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
-    private var deepLinkHabitId by mutableStateOf<String?>(null)
+    private var deepLinkEvent by mutableStateOf<Pair<String, Long>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        deepLinkHabitId = intent?.getStringExtra(KairoNotificationHelper.EXTRA_HABIT_ID)
+        val id = intent?.getStringExtra(KairoNotificationHelper.EXTRA_HABIT_ID)
+        if (!id.isNullOrBlank()) {
+            deepLinkEvent = id to System.nanoTime()
+        }
 
         val app = applicationContext as KairoApplication
         setContent {
             KairoApp(
                 container = app.container,
-                initialDeepLinkHabitId = deepLinkHabitId
+                deepLinkEvent = deepLinkEvent
             )
         }
     }
@@ -41,6 +44,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        deepLinkHabitId = intent.getStringExtra(KairoNotificationHelper.EXTRA_HABIT_ID)
+        val id = intent.getStringExtra(KairoNotificationHelper.EXTRA_HABIT_ID)
+        if (!id.isNullOrBlank()) {
+            deepLinkEvent = id to System.nanoTime()
+        }
     }
 }

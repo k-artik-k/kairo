@@ -48,10 +48,12 @@ import app.kairo.core.designsystem.KairoTheme
 import app.kairo.core.model.AuditEvent
 import app.kairo.core.model.Habit
 import app.kairo.core.model.HabitBundle
+import app.kairo.core.model.HabitCompletion
 import app.kairo.core.model.OccurrenceStatus
 import app.kairo.core.model.RestorationPreview
 import app.kairo.core.model.StreakBreak
 import app.kairo.core.scheduling.EvaluatedHabitState
+import app.kairo.feature.common.CompletionReflectionDialog
 import app.kairo.feature.common.EmptyStateView
 import app.kairo.feature.common.HabitIconBadge
 import app.kairo.feature.common.KairoFilterPill
@@ -66,10 +68,15 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private enum class HistoryTab(val label: String) {
+enum class HistoryTab(val label: String) {
     CALENDAR("Calendar"),
-    STREAK_BREAKS("Streak Breaks"),
-    AUDIT_LOG("Audit Log")
+    TIMELINE("Timeline"),
+    STREAK_BREAKS("Streak Breaks")
+}
+
+private enum class TimelineMode(val label: String) {
+    CHECK_INS("Check-ins"),
+    SYSTEM_LOG("System Log")
 }
 
 @Composable
@@ -80,24 +87,44 @@ fun HistoryScreen(
     bundlesById: Map<String, HabitBundle>,
     allBreaks: List<Pair<Habit, StreakBreak>>,
     auditEvents: List<AuditEvent>,
+    activeTab: HistoryTab = HistoryTab.CALENDAR,
+    onTabChange: ((HistoryTab) -> Unit)? = null,
+    displayedMonth: YearMonth = YearMonth.from(today),
+    onMonthChange: ((YearMonth) -> Unit)? = null,
+    selectedDate: LocalDate = today,
+    onSelectDate: ((LocalDate) -> Unit)? = null,
+    filterHabitId: String? = null,
+    onFilterHabitChange: ((String?) -> Unit)? = null,
     onPreviewRestore: suspend (String, LocalDate) -> RestorationPreview?,
     onConfirmRestore: (String, LocalDate) -> Unit,
     onManualCompleteDate: (String, LocalDate) -> Unit,
     onUndoDate: (String, LocalDate) -> Unit,
     onExcuseDate: (String, LocalDate) -> Unit,
+    onUpdateReflection: (String, LocalDate, String, String) -> Unit = { _, _, _, _ -> },
     onFeedbackMessage: (String) -> Unit
 ) {
     val colors = KairoTheme.colors
     val scope = rememberCoroutineScope()
-    var activeTab by remember { mutableStateOf(HistoryTab.CALENDAR) }
-    var displayedMonth by remember { mutableStateOf(YearMonth.from(today)) }
-    var selectedDate by remember { mutableStateOf(today) }
-    var filterHabitId by remember { mutableStateOf<String?>(null) }
-    var restoreDialog by remember { mutableStateOf<Pair<Habit, RestorationPreview>?>(null) }
 
-    val scopedHabits = remember(evaluatedHabits, filterHabitId) {
-        if (filterHabitId == null) evaluatedHabits
-        else evaluatedHabits.filter { it.habit.id == filterHabitId }
+    var localTab by remember(activeTab) { mutableStateOf(activeTab) }
+    var localMonth by remember(displayedMonth) { mutableStateOf(displayedMonth) }
+    var localDate by remember(selectedDate) { mutableStateOf(selectedDate) }
+    var localHabitFilter by remember(filterHabitId) { mutableStateOf(filterHabitId) }
+    var timelineMode by remember { mutableStateOf(TimelineMode.CHECK_INS) }
+    var restoreDialog by remember { mutableStateOf<Pair<Habit, RestorationPreview>?>(null) }
+    var reflectionTarget by remember { mutableStateOf<Triple<Habit, LocalDate, HabitCompletion?>?>(null) }
+
+    val currentTab = if (onTabChange != null) activeTab else localTab
+    val currentMonth = if (onMonthChange != null) displayedMonth else localMonth
+    val currentSelectedDate = if (onSelectDate != null) selectedDate else localDate
+    val currentHabitId = if (onFilterHabitChange != null) filterHabitId else localHabitFilter
+
+    val scopedHabits = remember(evaluatedHabits, currentHabitId) {
+        if (currentHabitId == null) evaluatedHabits
+        else evaluatedHabits.filter { it.habit.id == currentHabitId }
+    }
+    val earliestStart = remember(scopedHabits, today) {
+        scopedHabits.minOfOrNull { it.habit.startDate } ?: today
     }
 
     Column(
@@ -116,14 +143,17 @@ fun HistoryScreen(
             HistoryTab.entries.forEach { tab ->
                 KairoFilterPill(
                     label = tab.label,
-                    selected = activeTab == tab,
-                    onClick = { activeTab = tab }
+                    selected = currentTab == tab,
+                    onClick = {
+                        localTab = tab
+                        onTabChange?.invoke(tab)
+                    }
                 )
             }
         }
         HorizontalDivider(thickness = 0.5.dp, color = colors.borderMuted.copy(alpha = 0.5f))
 
-        when (activeTab) {
+        when (currentTab) {
             HistoryTab.CALENDAR -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -139,12 +169,16 @@ fun HistoryScreen(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(KairoSpacing.xs)
                             ) {
-                                KairoFilterPill("All", filterHabitId == null, { filterHabitId = null })
+                                KairoFilterPill(
+                                    label = "All",
+                                    selected = currentHabitId == null,
+                                    onClick = { localHabitFilter = null; onFilterHabitChange?.invoke(null) }
+                                )
                                 evaluatedHabits.forEach { eval ->
                                     KairoFilterPill(
                                         label = eval.habit.name,
-                                        selected = filterHabitId == eval.habit.id,
-                                        onClick = { filterHabitId = eval.habit.id }
+                                        selected = currentHabitId == eval.habit.id,
+                                        onClick = { localHabitFilter = eval.habit.id; onFilterHabitChange?.invoke(eval.habit.id) }
                                     )
                                 }
                             }
@@ -158,26 +192,38 @@ fun HistoryScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                IconButton(onClick = { displayedMonth = displayedMonth.minusMonths(1) }) {
+                                IconButton(onClick = {
+                                    val next = currentMonth.minusMonths(1)
+                                    localMonth = next
+                                    onMonthChange?.invoke(next)
+                                }) {
                                     Icon(KairoIcons.ChevronLeft, contentDescription = "Previous month", tint = colors.textPrimary)
                                 }
                                 Text(
-                                    text = displayedMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
+                                    text = currentMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
                                     style = KairoTheme.typography.sectionTitle,
                                     color = colors.textPrimary
                                 )
-                                IconButton(onClick = { displayedMonth = displayedMonth.plusMonths(1) }) {
+                                IconButton(onClick = {
+                                    val next = currentMonth.plusMonths(1)
+                                    localMonth = next
+                                    onMonthChange?.invoke(next)
+                                }) {
                                     Icon(KairoIcons.ChevronRight, contentDescription = "Next month", tint = colors.textPrimary)
                                 }
                             }
 
                             AggregateCalendarGrid(
-                                month = displayedMonth,
+                                month = currentMonth,
                                 weekStartDay = weekStartDay,
                                 today = today,
-                                selectedDate = selectedDate,
+                                earliestStart = earliestStart,
+                                selectedDate = currentSelectedDate,
                                 scopedHabits = scopedHabits,
-                                onSelectDate = { selectedDate = it }
+                                onSelectDate = { d ->
+                                    localDate = d
+                                    onSelectDate?.invoke(d)
+                                }
                             )
 
                             Row(
@@ -185,9 +231,10 @@ fun HistoryScreen(
                                 horizontalArrangement = Arrangement.SpaceEvenly
                             ) {
                                 CalendarLegendDot("Done", colors.statusCompleted)
+                                CalendarLegendDot("Mixed", colors.accentSecondary)
                                 CalendarLegendDot("Restored", colors.statusRestored)
                                 CalendarLegendDot("Missed", colors.statusMissed)
-                                CalendarLegendDot("Paused", colors.statusPaused)
+                                CalendarLegendDot("Excused", colors.statusExcused)
                             }
                         }
                     }
@@ -196,21 +243,21 @@ fun HistoryScreen(
                         HorizontalDivider(thickness = 0.5.dp, color = colors.borderMuted.copy(alpha = 0.6f))
                         Spacer(Modifier.height(KairoSpacing.sm))
                         Text(
-                            text = KairoFormatters.formatShortDate(selectedDate).uppercase(),
+                            text = KairoFormatters.formatShortDate(currentSelectedDate).uppercase(),
                             style = KairoTheme.typography.metadata,
                             color = colors.accentPrimary
                         )
                     }
 
                     val entriesForDay = scopedHabits.mapNotNull { eval ->
-                        val occ = eval.occurrencesByDate[selectedDate] ?: return@mapNotNull null
+                        val occ = eval.occurrencesByDate[currentSelectedDate] ?: return@mapNotNull null
                         eval to occ
                     }
 
                     if (entriesForDay.isEmpty()) {
                         item {
                             Text(
-                                "No occurrences",
+                                text = if (currentSelectedDate.isBefore(earliestStart)) "Before habit start date" else "No occurrences",
                                 style = KairoTheme.typography.secondary,
                                 color = colors.textSecondary
                             )
@@ -219,16 +266,24 @@ fun HistoryScreen(
                         items(entriesForDay, key = { it.first.habit.id }) { (eval, occ) ->
                             val dayCompletions = bundlesById[eval.habit.id]?.completions
                                 .orEmpty()
-                                .filter { it.localDate == selectedDate }
+                                .filter { it.localDate == currentSelectedDate }
+                            val latestComp = dayCompletions.maxByOrNull { it.completedAt }
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     HabitIconBadge(eval.habit.iconName, Color(eval.habit.colorHex), size = 34.dp, iconSize = 17.dp)
                                     Spacer(Modifier.width(KairoSpacing.sm))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(eval.habit.name, style = KairoTheme.typography.bodyStrong, color = colors.textPrimary)
-                                        if (dayCompletions.isNotEmpty()) {
+                                        val detailParts = buildList {
+                                            if (dayCompletions.isNotEmpty()) {
+                                                add(dayCompletions.joinToString { it.completionSource.name.lowercase().replace('_', ' ') })
+                                            }
+                                            latestComp?.moodTag?.takeIf { it.isNotBlank() }?.let(::add)
+                                            latestComp?.note?.takeIf { it.isNotBlank() }?.let(::add)
+                                        }
+                                        if (detailParts.isNotEmpty()) {
                                             Text(
-                                                dayCompletions.joinToString { it.completionSource.name.lowercase().replace('_', ' ') },
+                                                detailParts.joinToString(" | "),
                                                 style = KairoTheme.typography.metadata,
                                                 color = colors.textSecondary
                                             )
@@ -237,13 +292,13 @@ fun HistoryScreen(
                                     StatusPill(occ.status)
                                 }
 
-                                if (!selectedDate.isAfter(today)) {
+                                if (!currentSelectedDate.isAfter(today)) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         if (occ.status == OccurrenceStatus.MISSED) {
                                             Button(
                                                 onClick = {
                                                     scope.launch {
-                                                        val prev = onPreviewRestore(eval.habit.id, selectedDate)
+                                                        val prev = onPreviewRestore(eval.habit.id, currentSelectedDate)
                                                         if (prev != null && prev.canRestore) {
                                                             restoreDialog = eval.habit to prev
                                                         } else {
@@ -255,19 +310,23 @@ fun HistoryScreen(
                                             ) { Text("Restore") }
                                         } else if (occ.status == OccurrenceStatus.COMPLETED || occ.status == OccurrenceStatus.RESTORED) {
                                             OutlinedButton(
-                                                onClick = { onUndoDate(eval.habit.id, selectedDate) },
+                                                onClick = { onUndoDate(eval.habit.id, currentSelectedDate) },
                                                 border = KairoButtonStyles.subtleBorder()
                                             ) { Text("Undo") }
+                                            OutlinedButton(
+                                                onClick = { reflectionTarget = Triple(eval.habit, currentSelectedDate, latestComp) },
+                                                border = KairoButtonStyles.subtleBorder()
+                                            ) { Text("Note") }
                                         } else if (occ.status != OccurrenceStatus.PAUSED) {
                                             Button(
-                                                onClick = { onManualCompleteDate(eval.habit.id, selectedDate) },
+                                                onClick = { onManualCompleteDate(eval.habit.id, currentSelectedDate) },
                                                 colors = KairoButtonStyles.primary()
-                                            ) { Text("Record") }
+                                            ) { Text("Complete") }
                                         }
 
                                         if (occ.status != OccurrenceStatus.EXCUSED && occ.status != OccurrenceStatus.PAUSED) {
                                             OutlinedButton(
-                                                onClick = { onExcuseDate(eval.habit.id, selectedDate) },
+                                                onClick = { onExcuseDate(eval.habit.id, currentSelectedDate) },
                                                 border = KairoButtonStyles.subtleBorder()
                                             ) { Text("Excuse") }
                                         }
@@ -280,13 +339,126 @@ fun HistoryScreen(
                 }
             }
 
+            HistoryTab.TIMELINE -> {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = KairoSpacing.screenHorizontal, vertical = KairoSpacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TimelineMode.entries.forEach { mode ->
+                            KairoFilterPill(
+                                label = mode.label,
+                                selected = timelineMode == mode,
+                                onClick = { timelineMode = mode }
+                            )
+                        }
+                    }
+
+                    if (timelineMode == TimelineMode.CHECK_INS) {
+                        val timelineEntries = remember(scopedHabits, bundlesById) {
+                            scopedHabits.flatMap { eval ->
+                                bundlesById[eval.habit.id]?.completions.orEmpty().map { comp ->
+                                    eval.habit to comp
+                                }
+                            }.sortedByDescending { it.second.completedAt }
+                        }
+                        if (timelineEntries.isEmpty()) {
+                            EmptyStateView(
+                                title = "No check-ins yet",
+                                body = "Completed habits and reflection notes appear here.",
+                                icon = KairoIcons.History
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(horizontal = KairoSpacing.screenHorizontal, vertical = KairoSpacing.sm)
+                            ) {
+                                items(timelineEntries, key = { it.second.id }) { (habit, comp) ->
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { reflectionTarget = Triple(habit, comp.localDate, comp) }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = KairoSpacing.xs),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            HabitIconBadge(habit.iconName, Color(habit.colorHex), size = 34.dp, iconSize = 17.dp)
+                                            Spacer(Modifier.width(KairoSpacing.sm))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(habit.name, style = KairoTheme.typography.bodyStrong, color = colors.textPrimary)
+                                                val details = buildList {
+                                                    add(comp.completionSource.name.lowercase().replace('_', ' '))
+                                                    if (comp.restored) add("restored")
+                                                    if (comp.moodTag.isNotBlank()) add(comp.moodTag)
+                                                    if (comp.note.isNotBlank()) add(comp.note)
+                                                }.joinToString(" | ")
+                                                Text(details, style = KairoTheme.typography.secondary, color = colors.textSecondary)
+                                            }
+                                            Text(
+                                                KairoFormatters.formatShortDate(comp.localDate),
+                                                style = KairoTheme.typography.metadata,
+                                                color = colors.textMuted
+                                            )
+                                        }
+                                        HorizontalDivider(thickness = 0.5.dp, color = colors.borderMuted.copy(alpha = 0.4f))
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        if (auditEvents.isEmpty()) {
+                            EmptyStateView(title = "No system events", body = "", icon = KairoIcons.History)
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    horizontal = KairoSpacing.screenHorizontal,
+                                    vertical = KairoSpacing.md
+                                )
+                            ) {
+                                items(auditEvents, key = { it.id }) { event ->
+                                    Column {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = KairoSpacing.xs),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    "${event.habitNameSnapshot} | ${event.eventType.name.lowercase().replace('_', ' ')}",
+                                                    style = KairoTheme.typography.bodyStrong,
+                                                    color = colors.textPrimary
+                                                )
+                                                Text(event.details, style = KairoTheme.typography.secondary, color = colors.textSecondary)
+                                            }
+                                            Text(
+                                                KairoFormatters.formatShortDate(event.localDate),
+                                                style = KairoTheme.typography.metadata,
+                                                color = colors.textMuted
+                                            )
+                                        }
+                                        HorizontalDivider(thickness = 0.5.dp, color = colors.borderMuted.copy(alpha = 0.4f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             HistoryTab.STREAK_BREAKS -> {
-                val filteredBreaks = remember(allBreaks, filterHabitId) {
-                    if (filterHabitId == null) allBreaks
-                    else allBreaks.filter { it.first.id == filterHabitId }
+                val filteredBreaks = remember(allBreaks, currentHabitId) {
+                    if (currentHabitId == null) allBreaks
+                    else allBreaks.filter { it.first.id == currentHabitId }
                 }
                 if (filteredBreaks.isEmpty()) {
-                    EmptyStateView(title = "No streak breaks", body = "")
+                    EmptyStateView(
+                        title = "No streak breaks",
+                        body = "Breaks and restorations appear here when scheduled deadlines are missed.",
+                        icon = KairoIcons.Check
+                    )
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
@@ -342,44 +514,6 @@ fun HistoryScreen(
                     }
                 }
             }
-
-            HistoryTab.AUDIT_LOG -> {
-                if (auditEvents.isEmpty()) {
-                    EmptyStateView(title = "No events", body = "")
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            horizontal = KairoSpacing.screenHorizontal,
-                            vertical = KairoSpacing.md
-                        )
-                    ) {
-                        items(auditEvents, key = { it.id }) { event ->
-                            Column {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = KairoSpacing.xs),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            "${event.habitNameSnapshot} | ${event.eventType.name.lowercase().replace('_', ' ')}",
-                                            style = KairoTheme.typography.bodyStrong,
-                                            color = colors.textPrimary
-                                        )
-                                        Text(event.details, style = KairoTheme.typography.secondary, color = colors.textSecondary)
-                                    }
-                                    Text(
-                                        KairoFormatters.formatShortDate(event.localDate),
-                                        style = KairoTheme.typography.metadata,
-                                        color = colors.textMuted
-                                    )
-                                }
-                                HorizontalDivider(thickness = 0.5.dp, color = colors.borderMuted.copy(alpha = 0.4f))
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -414,6 +548,21 @@ fun HistoryScreen(
             }
         )
     }
+
+    val refl = reflectionTarget
+    if (refl != null) {
+        val (habit, date, comp) = refl
+        CompletionReflectionDialog(
+            habitName = habit.name,
+            initialNote = comp?.note.orEmpty(),
+            initialMood = comp?.moodTag.orEmpty(),
+            onDismiss = { reflectionTarget = null },
+            onSave = { note, mood ->
+                onUpdateReflection(habit.id, date, note, mood)
+                reflectionTarget = null
+            }
+        )
+    }
 }
 
 @Composable
@@ -421,6 +570,7 @@ private fun AggregateCalendarGrid(
     month: YearMonth,
     weekStartDay: DayOfWeek,
     today: LocalDate,
+    earliestStart: LocalDate,
     selectedDate: LocalDate,
     scopedHabits: List<EvaluatedHabitState>,
     onSelectDate: (LocalDate) -> Unit
@@ -452,15 +602,20 @@ private fun AggregateCalendarGrid(
                         Spacer(modifier = Modifier.weight(1f).aspectRatio(1f))
                     } else {
                         val date = month.atDay(dayNum)
+                        val isPreStart = date.isBefore(earliestStart)
                         val dayOccs = scopedHabits.mapNotNull { it.occurrencesByDate[date] }
                         val hasMissed = dayOccs.any { it.status == OccurrenceStatus.MISSED }
+                        val hasDone = dayOccs.any { it.status == OccurrenceStatus.COMPLETED || it.status == OccurrenceStatus.RESTORED }
                         val hasRestored = dayOccs.any { it.status == OccurrenceStatus.RESTORED }
                         val hasCompleted = dayOccs.any { it.status == OccurrenceStatus.COMPLETED }
+                        val hasExcused = dayOccs.any { it.status == OccurrenceStatus.EXCUSED }
                         val allPaused = dayOccs.isNotEmpty() && dayOccs.all { it.status == OccurrenceStatus.PAUSED }
                         val dotColor = when {
+                            hasMissed && hasDone -> colors.accentSecondary
                             hasMissed -> colors.statusMissed
                             hasRestored -> colors.statusRestored
                             hasCompleted -> colors.statusCompleted
+                            hasExcused -> colors.statusExcused
                             allPaused -> colors.statusPaused
                             else -> Color.Transparent
                         }
@@ -472,8 +627,11 @@ private fun AggregateCalendarGrid(
                                 .aspectRatio(1f)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(
-                                    if (isSelected) colors.accentPrimary.copy(alpha = 0.2f)
-                                    else colors.surfaceSecondary.copy(alpha = 0.35f)
+                                    when {
+                                        isSelected -> colors.accentPrimary.copy(alpha = 0.2f)
+                                        isPreStart -> colors.surfaceSecondary.copy(alpha = 0.14f)
+                                        else -> colors.surfaceSecondary.copy(alpha = 0.35f)
+                                    }
                                 )
                                 .border(
                                     width = if (isSelected) 1.5.dp else if (date == today) 1.dp else 0.dp,
@@ -487,7 +645,11 @@ private fun AggregateCalendarGrid(
                                 Text(
                                     text = "$dayNum",
                                     style = KairoTheme.typography.numericBadge,
-                                    color = if (date.isAfter(today)) colors.textMuted else colors.textPrimary
+                                    color = when {
+                                        isPreStart -> colors.textMuted.copy(alpha = 0.45f)
+                                        date.isAfter(today) -> colors.textMuted
+                                        else -> colors.textPrimary
+                                    }
                                 )
                                 if (dotColor != Color.Transparent) {
                                     Spacer(Modifier.height(2.dp))

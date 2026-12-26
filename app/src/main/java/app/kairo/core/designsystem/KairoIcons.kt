@@ -91,15 +91,16 @@ object KairoIcons {
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round
             ) {
-                moveTo(12f, 9f); arcTo(3f, 3f, 0f, true, false, 12f, 15f); arcTo(3f, 3f, 0f, true, false, 12f, 9f)
-                moveTo(12f, 3f); lineTo(12f, 5.5f)
-                moveTo(12f, 18.5f); lineTo(12f, 21f)
-                moveTo(3f, 12f); lineTo(5.5f, 12f)
-                moveTo(18.5f, 12f); lineTo(21f, 12f)
-                moveTo(5.6f, 5.6f); lineTo(7.4f, 7.4f)
-                moveTo(16.6f, 16.6f); lineTo(18.4f, 18.4f)
-                moveTo(18.4f, 5.6f); lineTo(16.6f, 7.4f)
-                moveTo(7.4f, 16.6f); lineTo(5.6f, 18.4f)
+                moveTo(12f, 9f)
+                arcTo(3f, 3f, 0f, true, false, 12f, 15f)
+                arcTo(3f, 3f, 0f, true, false, 12f, 9f)
+                moveTo(12f, 3.2f)
+                lineTo(19.6f, 7.6f)
+                lineTo(19.6f, 16.4f)
+                lineTo(12f, 20.8f)
+                lineTo(4.4f, 16.4f)
+                lineTo(4.4f, 7.6f)
+                close()
             }
         }
     }
@@ -328,6 +329,24 @@ object KairoIcons {
                 moveTo(12f, 5.2f); arcTo(1.3f, 1.3f, 0f, true, false, 12f, 7.8f); arcTo(1.3f, 1.3f, 0f, true, false, 12f, 5.2f)
                 moveTo(12f, 10.7f); arcTo(1.3f, 1.3f, 0f, true, false, 12f, 13.3f); arcTo(1.3f, 1.3f, 0f, true, false, 12f, 10.7f)
                 moveTo(12f, 16.2f); arcTo(1.3f, 1.3f, 0f, true, false, 12f, 18.8f); arcTo(1.3f, 1.3f, 0f, true, false, 12f, 16.2f)
+            }
+        }
+    }
+
+    val Snooze: ImageVector by lazy {
+        strokeIcon("Snooze") {
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 5f)
+                arcTo(7f, 7f, 0f, true, false, 12f, 19f)
+                arcTo(7f, 7f, 0f, true, false, 12f, 5f)
+                moveTo(12f, 8.5f); lineTo(12f, 12.2f); lineTo(14.8f, 13.8f)
+                moveTo(5.5f, 4.5f); lineTo(3.5f, 6.5f)
+                moveTo(18.5f, 4.5f); lineTo(20.5f, 6.5f)
             }
         }
     }

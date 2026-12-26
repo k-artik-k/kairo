@@ -52,7 +52,7 @@ class KairoAppContainer(private val context: Context) {
                 KairoNotificationHelper.dismissHabitNotification(context, habitId)
                 KairoAlarmScheduler.cancelSnoozesForHabit(context, habitId)
             }
-            KairoWidgetUpdater.updateWidgetsForHabit(context, habitId)
+            KairoWidgetUpdater.updateAllWidgets(context)
             val bundles = habitRepository.getAllBundles()
             KairoAlarmScheduler.rescheduleAll(context, bundles, timeProvider)
         }
@@ -72,6 +72,7 @@ class KairoAppContainer(private val context: Context) {
                 KairoNotificationHelper.dismissHabitNotification(context, habitId)
             }
         }
+        habitRepository.refreshClockTick()
         KairoWidgetUpdater.updateAllWidgets(context)
         val bundles = habitRepository.getAllBundles()
         KairoAlarmScheduler.rescheduleAll(context, bundles, timeProvider)

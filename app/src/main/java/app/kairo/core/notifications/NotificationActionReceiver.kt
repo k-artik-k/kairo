@@ -25,14 +25,24 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     KairoNotificationHelper.ACTION_COMPLETE_HABIT -> {
                         val dateStr = intent.getStringExtra(KairoNotificationHelper.EXTRA_OCCURRENCE_DATE)
                         val targetDate = dateStr?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                        val res = container.habitRepository.completeHabit(
+                        when (val res = container.habitRepository.completeHabit(
                             habitId = habitId,
                             source = CompletionSource.NOTIFICATION,
                             targetDate = targetDate
-                        )
-                        if (res is ToggleResult.Completed || res is ToggleResult.Blocked) {
-                            KairoNotificationHelper.dismissHabitNotification(context, habitId)
-                            KairoAlarmScheduler.cancelSnoozesForHabit(context, habitId)
+                        )) {
+                            is ToggleResult.Completed -> {
+                                KairoNotificationHelper.dismissHabitNotification(context, habitId)
+                                KairoAlarmScheduler.cancelSnoozesForHabit(context, habitId)
+                            }
+                            is ToggleResult.Blocked -> {
+                                val habit = container.habitRepository.getEvaluatedHabit(habitId)?.habit
+                                if (habit != null) {
+                                    KairoNotificationHelper.showBlockedCompletionNotice(context, habit, res.reason)
+                                }
+                            }
+                            ToggleResult.NotFound, is ToggleResult.Undone -> {
+                                KairoNotificationHelper.dismissHabitNotification(context, habitId)
+                            }
                         }
                     }
                     KairoNotificationHelper.ACTION_SNOOZE_HABIT -> {

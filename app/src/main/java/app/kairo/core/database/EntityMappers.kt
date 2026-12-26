@@ -30,7 +30,9 @@ fun HabitEntity.toDomain(): Habit = Habit(
     timezoneMode = timezoneMode,
     timezoneId = timezoneId,
     createdTimestamp = createdTimestamp,
-    updatedTimestamp = updatedTimestamp
+    updatedTimestamp = updatedTimestamp,
+    cue = cue,
+    closeReminderMinutes = closeReminderMinutes
 )
 
 fun Habit.toEntity(): HabitEntity = HabitEntity(
@@ -49,7 +51,9 @@ fun Habit.toEntity(): HabitEntity = HabitEntity(
     timezoneMode = timezoneMode,
     timezoneId = timezoneId,
     createdTimestamp = createdTimestamp,
-    updatedTimestamp = updatedTimestamp
+    updatedTimestamp = updatedTimestamp,
+    cue = cue,
+    closeReminderMinutes = closeReminderMinutes
 )
 
 fun ScheduleEntity.toDomain(): HabitSchedule = HabitSchedule(
@@ -160,7 +164,9 @@ fun CompletionEntity.toDomain(): HabitCompletion = HabitCompletion(
     localDate = localDate,
     completionSource = completionSource,
     restored = restored,
-    restoredAt = restoredAt
+    restoredAt = restoredAt,
+    note = note,
+    moodTag = moodTag
 )
 
 fun HabitCompletion.toEntity(): CompletionEntity = CompletionEntity(
@@ -171,7 +177,9 @@ fun HabitCompletion.toEntity(): CompletionEntity = CompletionEntity(
     localDate = localDate,
     completionSource = completionSource,
     restored = restored,
-    restoredAt = restoredAt
+    restoredAt = restoredAt,
+    note = note,
+    moodTag = moodTag
 )
 
 fun StreakBreakEntity.toDomain(): StreakBreak = StreakBreak(
@@ -247,7 +255,8 @@ fun WidgetConfigEntity.toDomain(): WidgetConfig = WidgetConfig(
     showStatusLabel = showStatusLabel,
     compactMode = compactMode,
     completedAppearance = completedAppearance,
-    customSettingsJson = customSettingsJson
+    customSettingsJson = customSettingsJson,
+    widgetMode = widgetMode
 )
 
 fun WidgetConfig.toEntity(): WidgetConfigEntity = WidgetConfigEntity(
@@ -265,7 +274,8 @@ fun WidgetConfig.toEntity(): WidgetConfigEntity = WidgetConfigEntity(
     showStatusLabel = showStatusLabel,
     compactMode = compactMode,
     completedAppearance = completedAppearance,
-    customSettingsJson = customSettingsJson
+    customSettingsJson = customSettingsJson,
+    widgetMode = widgetMode
 )
 
 fun AuditEventEntity.toDomain(): AuditEvent = AuditEvent(

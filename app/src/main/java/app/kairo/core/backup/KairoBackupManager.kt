@@ -23,6 +23,7 @@ import app.kairo.core.model.StreakBreak
 import app.kairo.core.model.TimeWindow
 import app.kairo.core.model.TimezoneMode
 import app.kairo.core.model.WidgetConfig
+import app.kairo.core.model.WidgetMode
 import app.kairo.core.model.WidgetShape
 import app.kairo.core.model.WidgetThemePreset
 import app.kairo.core.scheduling.StreakEngine
@@ -96,6 +97,8 @@ data class BackupHabitDto(
     val timezoneId: String,
     val createdTimestamp: Long,
     val updatedTimestamp: Long,
+    val cue: String = "",
+    val closeReminderMinutes: Int = 0,
     val schedules: List<BackupScheduleDto>,
     val timeWindows: List<BackupTimeWindowDto>,
     val pausePeriods: List<BackupPausePeriodDto>,
@@ -163,7 +166,9 @@ data class BackupCompletionDto(
     val localDate: String,
     val completionSource: String,
     val restored: Boolean,
-    val restoredAt: Long?
+    val restoredAt: Long?,
+    val note: String = "",
+    val moodTag: String = ""
 )
 
 @Serializable
@@ -211,7 +216,8 @@ data class BackupWidgetConfigDto(
     val showStatusLabel: Boolean,
     val compactMode: Boolean,
     val completedAppearance: String = CompletedAppearance.FILLED_ACCENT.name,
-    val customSettingsJson: String = "{}"
+    val customSettingsJson: String = "{}",
+    val widgetMode: String = WidgetMode.SINGLE_HABIT.name
 )
 
 @Serializable
@@ -297,6 +303,8 @@ class KairoBackupManager(
                     timezoneId = b.habit.timezoneId,
                     createdTimestamp = b.habit.createdTimestamp,
                     updatedTimestamp = b.habit.updatedTimestamp,
+                    cue = b.habit.cue,
+                    closeReminderMinutes = b.habit.closeReminderMinutes,
                     schedules = b.schedules.map { s ->
                         BackupScheduleDto(
                             id = s.id,
@@ -355,7 +363,9 @@ class KairoBackupManager(
                             localDate = c.localDate.toString(),
                             completionSource = c.completionSource.name,
                             restored = c.restored,
-                            restoredAt = c.restoredAt
+                            restoredAt = c.restoredAt,
+                            note = c.note,
+                            moodTag = c.moodTag
                         )
                     },
                     streakBreaks = b.streakBreaks.map { sb ->
@@ -405,7 +415,8 @@ class KairoBackupManager(
                     showStatusLabel = w.showStatusLabel,
                     compactMode = w.compactMode,
                     completedAppearance = w.completedAppearance.name,
-                    customSettingsJson = w.customSettingsJson
+                    customSettingsJson = w.customSettingsJson,
+                    widgetMode = w.widgetMode.name
                 )
             },
             auditEvents = audits.map { a ->
@@ -521,7 +532,9 @@ class KairoBackupManager(
                     timezoneMode = TimezoneMode.valueOf(h.timezoneMode),
                     timezoneId = h.timezoneId,
                     createdTimestamp = h.createdTimestamp,
-                    updatedTimestamp = h.updatedTimestamp
+                    updatedTimestamp = h.updatedTimestamp,
+                    cue = h.cue,
+                    closeReminderMinutes = h.closeReminderMinutes
                 )
 
                 if (mode == BackupRestoreMode.REPLACE || h.id !in existingHabitIds) {
@@ -644,7 +657,9 @@ class KairoBackupManager(
                             localDate = LocalDate.parse(c.localDate),
                             completionSource = CompletionSource.valueOf(c.completionSource),
                             restored = c.restored,
-                            restoredAt = c.restoredAt
+                            restoredAt = c.restoredAt,
+                            note = c.note,
+                            moodTag = c.moodTag
                         ).toEntity()
                     }
                 }
@@ -689,7 +704,9 @@ class KairoBackupManager(
                         showStatusLabel = w.showStatusLabel,
                         compactMode = w.compactMode,
                         completedAppearance = CompletedAppearance.valueOf(w.completedAppearance),
-                        customSettingsJson = w.customSettingsJson
+                        customSettingsJson = w.customSettingsJson,
+                        widgetMode = runCatching { WidgetMode.valueOf(w.widgetMode) }
+                            .getOrDefault(WidgetMode.SINGLE_HABIT)
                     ).toEntity()
                 }
                 if (widgets.isNotEmpty()) dao.upsertWidgetConfigs(widgets)

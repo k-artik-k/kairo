@@ -54,6 +54,8 @@ fun WidgetPreviewCard(
     status: OccurrenceStatus,
     previewSize: WidgetPreviewSize,
     modifier: Modifier = Modifier,
+    isWeeklyTarget: Boolean = false,
+    habitCue: String = "",
     onPreviewToggleTap: (() -> Unit)? = null
 ) {
     val isDone = status == OccurrenceStatus.COMPLETED || status == OccurrenceStatus.RESTORED
@@ -141,7 +143,7 @@ fun WidgetPreviewCard(
                             )
                             if (config.showStreak || config.showStatusLabel) {
                                 val meta = buildList {
-                                    if (config.showStreak) add("${currentStreak}d")
+                                    if (config.showStreak) add(if (isWeeklyTarget) "${currentStreak}w" else "${currentStreak}d")
                                     if (config.showStatusLabel) add(statusLabel)
                                 }.joinToString(" | ")
                                 Text(
@@ -170,7 +172,7 @@ fun WidgetPreviewCard(
                                 Spacer(Modifier.size(1.dp))
                             }
                             if (config.showStreak) {
-                                PreviewStreakPill(currentStreak, primaryText, chipBg, verbose = false)
+                                PreviewStreakPill(currentStreak, primaryText, chipBg, verbose = false, isWeekly = isWeeklyTarget)
                             }
                         }
                         Spacer(Modifier.weight(1f))
@@ -243,7 +245,7 @@ fun WidgetPreviewCard(
                             }
                             if (config.showStreak) {
                                 Spacer(Modifier.height(10.dp))
-                                PreviewStreakPill(currentStreak, primaryText, chipBg, verbose = true)
+                                PreviewStreakPill(currentStreak, primaryText, chipBg, verbose = true, isWeekly = isWeeklyTarget)
                             }
                         }
                         Spacer(Modifier.width(12.dp))
@@ -286,6 +288,17 @@ fun WidgetPreviewCard(
                                 }
                             }
                         }
+                        if (habitCue.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = habitCue,
+                                fontFamily = KairoSansFamily,
+                                fontSize = 12.sp,
+                                color = primaryText.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Spacer(Modifier.weight(1f))
                         if (config.showStreak) {
                             Row(verticalAlignment = Alignment.Bottom) {
@@ -299,7 +312,7 @@ fun WidgetPreviewCard(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "day streak",
+                                    text = if (isWeeklyTarget) "wk streak" else "day streak",
                                     fontFamily = KairoSansFamily,
                                     fontSize = 13.sp,
                                     color = primaryText.copy(alpha = 0.72f),
@@ -335,15 +348,27 @@ private fun PreviewIconBadge(iconName: String, tint: Color, bg: Color, sizeDp: I
 }
 
 @Composable
-private fun PreviewStreakPill(streak: Int, textColor: Color, bg: Color, verbose: Boolean) {
+private fun PreviewStreakPill(
+    streak: Int,
+    textColor: Color,
+    bg: Color,
+    verbose: Boolean,
+    isWeekly: Boolean = false
+) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(bg)
             .padding(horizontal = 9.dp, vertical = 4.dp)
     ) {
+        val text = when {
+            verbose && isWeekly -> if (streak == 1) "1 wk streak" else "$streak wk streak"
+            verbose -> "$streak day streak"
+            isWeekly -> "${streak}w"
+            else -> "${streak}d"
+        }
         Text(
-            text = if (verbose) "$streak day streak" else "${streak}d",
+            text = text,
             fontFamily = KairoSansFamily,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,

@@ -19,8 +19,10 @@ import app.kairo.MainActivity
 import app.kairo.core.model.FrequencyType
 import app.kairo.core.model.OccurrenceStatus
 import app.kairo.core.model.WidgetConfig
+import app.kairo.core.model.WidgetMode
 import app.kairo.core.model.WidgetThemePreset
 import app.kairo.data.HabitDraft
+import app.kairo.data.TimeWindowDraft
 import app.kairo.data.ToggleResult
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -34,6 +36,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalTime
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -259,5 +262,90 @@ class GlanceWidgetTest {
         assertNull(repo.getWidgetConfig(widgetId1))
         assertNotNull(repo.getWidgetConfig(widgetId2))
         assertNotNull(repo.getEvaluatedHabit(habitId))
+    }
+
+    @Test
+    fun `smart focus widget prioritizes urgent strict window and rotates on completion`() = runTest {
+        val app = ApplicationProvider.getApplicationContext<KairoApplication>()
+        val repo = app.container.habitRepository
+        val now = app.container.timeProvider.instant()
+        val zone = app.container.timeProvider.zoneId()
+        val localNow = now.atZone(zone)
+        val today = localNow.toLocalDate()
+        val currentTime = localNow.toLocalTime()
+
+        val anytimeId = repo.saveHabit(
+            HabitDraft(
+                name = "Read Anytime",
+                startDate = today,
+                timezoneId = zone.id,
+                frequencyType = FrequencyType.DAILY
+            )
+        )
+        val urgentId = repo.saveHabit(
+            HabitDraft(
+                name = "Urgent Stretch",
+                startDate = today,
+                timezoneId = zone.id,
+                frequencyType = FrequencyType.DAILY,
+                timeWindows = listOf(
+                    TimeWindowDraft(
+                        startTime = currentTime.minusMinutes(10),
+                        endTime = currentTime.plusMinutes(25),
+                        strictMode = true
+                    )
+                )
+            )
+        )
+
+        val smartWidget = WidgetConfig(
+            id = "w_smart",
+            androidWidgetId = 707,
+            habitId = null,
+            widgetMode = WidgetMode.SMART_FOCUS
+        )
+        repo.saveWidgetConfig(smartWidget)
+
+        // Strict closing-soon window must win spotlight first
+        val firstState = repo.observeWidgetRenderState(707).first()
+        assertTrue(firstState.isSmartFocus)
+        assertEquals(urgentId, firstState.habitId)
+
+        // Completing the urgent habit rotates Smart Focus automatically to the next open habit
+        repo.toggleCompletionFromWidget(urgentId)
+        val rotatedState = repo.observeWidgetRenderState(707).first()
+        assertEquals(anytimeId, rotatedState.habitId)
+    }
+
+    @Test
+    fun `weekly target widget exposes week streak unit w instead of d`() = runGlanceAppWidgetUnitTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val state = WidgetRenderState(
+            androidWidgetId = 109,
+            config = WidgetStateMapper.defaultConfig(109, "h_w"),
+            habitId = "h_w",
+            habitName = "Yoga",
+            habitIconName = "lotus",
+            currentStreak = 3,
+            isWeeklyTarget = true,
+            status = OccurrenceStatus.COMPLETED,
+            canCompleteNow = false,
+            canUndoNow = true,
+            isConfigured = true,
+            isHabitMissing = false
+        )
+        val toggleAction = actionRunCallback<ToggleHabitCompletionAction>()
+        val openAction = actionStartActivity(Intent(context, MainActivity::class.java))
+
+        setAppWidgetSize(KairoWidgetKeys.MEDIUM_SIZE)
+        provideComposable {
+            KairoGlanceWidgetContent(
+                state = state,
+                size = KairoWidgetKeys.MEDIUM_SIZE,
+                onPrimaryAction = toggleAction,
+                onOpenHabitAction = openAction
+            )
+        }
+        onNode(hasTextEqualTo("3 wk streak")).assertExists()
     }
 }

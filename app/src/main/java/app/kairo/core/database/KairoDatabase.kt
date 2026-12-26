@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WidgetConfigEntity::class,
         AuditEventEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 @TypeConverters(KairoTypeConverters::class)
@@ -40,11 +40,22 @@ abstract class KairoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE habits ADD COLUMN cue TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE habits ADD COLUMN closeReminderMinutes INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE completions ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE completions ADD COLUMN moodTag TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE widget_configs ADD COLUMN widgetMode TEXT NOT NULL DEFAULT 'SINGLE_HABIT'")
+            }
+        }
+
         /**
          * Preserved forward migration registry so schema upgrades never drop user data.
          */
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
-            MIGRATION_1_2
+            MIGRATION_1_2,
+            MIGRATION_2_3
         )
 
         fun build(context: Context): KairoDatabase {
