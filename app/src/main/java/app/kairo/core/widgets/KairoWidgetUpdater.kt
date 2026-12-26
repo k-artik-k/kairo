@@ -18,6 +18,11 @@ object KairoWidgetUpdater {
             updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
                 prefs.toMutablePreferences().apply {
                     this[KairoWidgetKeys.STATE_VERSION] = System.nanoTime()
+                    val fbAt = this[KairoWidgetKeys.FEEDBACK_AT] ?: 0L
+                    if (fbAt > 0L && System.currentTimeMillis() - fbAt > 4000L) {
+                        remove(KairoWidgetKeys.FEEDBACK_MSG)
+                        remove(KairoWidgetKeys.FEEDBACK_AT)
+                    }
                 }
             }
             KairoGlanceWidget().update(context, glanceId)
@@ -35,6 +40,11 @@ object KairoWidgetUpdater {
                 updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
                     prefs.toMutablePreferences().apply {
                         this[KairoWidgetKeys.STATE_VERSION] = System.nanoTime()
+                        val fbAt = this[KairoWidgetKeys.FEEDBACK_AT] ?: 0L
+                        if (fbAt > 0L && System.currentTimeMillis() - fbAt > 4000L) {
+                            remove(KairoWidgetKeys.FEEDBACK_MSG)
+                            remove(KairoWidgetKeys.FEEDBACK_AT)
+                        }
                     }
                 }
                 widget.update(context, glanceId)
@@ -51,6 +61,11 @@ object KairoWidgetUpdater {
                 updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
                     prefs.toMutablePreferences().apply {
                         this[KairoWidgetKeys.STATE_VERSION] = System.nanoTime()
+                        val fbAt = this[KairoWidgetKeys.FEEDBACK_AT] ?: 0L
+                        if (fbAt > 0L && System.currentTimeMillis() - fbAt > 4000L) {
+                            remove(KairoWidgetKeys.FEEDBACK_MSG)
+                            remove(KairoWidgetKeys.FEEDBACK_AT)
+                        }
                     }
                 }
                 widget.update(context, glanceId)

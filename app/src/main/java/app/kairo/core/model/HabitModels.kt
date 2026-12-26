@@ -21,7 +21,15 @@ enum class FrequencyType {
     SELECTED_WEEKDAYS,
     WEEKLY_TARGET,
     EVERY_X_DAYS,
-    CUSTOM
+    CUSTOM;
+
+    fun displayLabel(): String = when (this) {
+        DAILY -> "Daily"
+        SELECTED_WEEKDAYS -> "Selected weekdays"
+        WEEKLY_TARGET -> "Weekly target"
+        EVERY_X_DAYS -> "Every X days"
+        CUSTOM -> "Custom"
+    }
 }
 
 enum class OccurrenceStatus {
@@ -38,7 +46,14 @@ enum class CompletionSource {
     WIDGET,
     APPLICATION,
     NOTIFICATION,
-    MANUAL_CORRECTION
+    MANUAL_CORRECTION;
+
+    fun displayLabel(): String = when (this) {
+        WIDGET -> "Widget"
+        APPLICATION -> "In app"
+        NOTIFICATION -> "Notification"
+        MANUAL_CORRECTION -> "Manual"
+    }
 }
 
 enum class AuditEventType {

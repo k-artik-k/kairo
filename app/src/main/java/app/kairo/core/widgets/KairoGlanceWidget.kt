@@ -381,7 +381,7 @@ private fun CompactHorizontalWidgetLayout(
                 val subtitle = buildList {
                     if (state.config.showStreak && !state.isHabitMissing) add(state.streakCompactText)
                     if (state.config.showStatusLabel) add(state.statusLabel)
-                }.joinToString(" | ")
+                }.joinToString(" \u00B7 ")
                 Text(
                     text = subtitle,
                     style = TextStyle(

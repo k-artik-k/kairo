@@ -743,7 +743,7 @@ class KairoBackupManager(
             habitId = null,
             habitNameSnapshot = "Backup",
             eventType = AuditEventType.BACKUP_IMPORTED,
-            details = "Imported ${payload.habits.size} habits (${mode.name.lowercase()} mode)"
+            details = "Imported ${payload.habits.size} habits (${if (mode == BackupRestoreMode.MERGE) "Merge" else "Replace"})"
         )
     }
 

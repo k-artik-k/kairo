@@ -91,11 +91,11 @@ class SettingsRepository(
     }
 
     suspend fun consumePendingPinWidgetPreset(): String? {
-        val current = dataStore.data.first()[Keys.PENDING_PIN_WIDGET]
-        if (current != null) {
-            dataStore.edit { it.remove(Keys.PENDING_PIN_WIDGET) }
+        var captured: String? = null
+        dataStore.edit { prefs ->
+            captured = prefs.remove(Keys.PENDING_PIN_WIDGET)
         }
-        return current
+        return captured
     }
 
     suspend fun applyImportedPreferences(prefs: AppPreferences) {

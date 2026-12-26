@@ -276,14 +276,14 @@ fun HistoryScreen(
                                         Text(eval.habit.name, style = KairoTheme.typography.bodyStrong, color = colors.textPrimary)
                                         val detailParts = buildList {
                                             if (dayCompletions.isNotEmpty()) {
-                                                add(dayCompletions.joinToString { it.completionSource.name.lowercase().replace('_', ' ') })
+                                                add(dayCompletions.joinToString { KairoFormatters.formatCompletionSource(it.completionSource, it.restored) })
                                             }
                                             latestComp?.moodTag?.takeIf { it.isNotBlank() }?.let(::add)
                                             latestComp?.note?.takeIf { it.isNotBlank() }?.let(::add)
                                         }
                                         if (detailParts.isNotEmpty()) {
                                             Text(
-                                                detailParts.joinToString(" | "),
+                                                detailParts.joinToString(" \u00B7 "),
                                                 style = KairoTheme.typography.metadata,
                                                 color = colors.textSecondary
                                             )
@@ -390,11 +390,10 @@ fun HistoryScreen(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(habit.name, style = KairoTheme.typography.bodyStrong, color = colors.textPrimary)
                                                 val details = buildList {
-                                                    add(comp.completionSource.name.lowercase().replace('_', ' '))
-                                                    if (comp.restored) add("restored")
+                                                    add(KairoFormatters.formatCompletionSource(comp.completionSource, comp.restored))
                                                     if (comp.moodTag.isNotBlank()) add(comp.moodTag)
                                                     if (comp.note.isNotBlank()) add(comp.note)
-                                                }.joinToString(" | ")
+                                                }.joinToString(" \u00B7 ")
                                                 Text(details, style = KairoTheme.typography.secondary, color = colors.textSecondary)
                                             }
                                             Text(
@@ -427,7 +426,7 @@ fun HistoryScreen(
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    "${event.habitNameSnapshot} | ${event.eventType.name.lowercase().replace('_', ' ')}",
+                                                    "${event.habitNameSnapshot} \u00B7 ${KairoFormatters.formatAuditEventType(event.eventType)}",
                                                     style = KairoTheme.typography.bodyStrong,
                                                     color = colors.textPrimary
                                                 )
@@ -478,13 +477,13 @@ fun HistoryScreen(
                                     Spacer(Modifier.width(KairoSpacing.sm))
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
-                                            "${habit.name} | ${KairoFormatters.formatShortDate(brk.periodDate)}",
+                                            "${habit.name} \u00B7 ${KairoFormatters.formatShortDate(brk.periodDate)}",
                                             style = KairoTheme.typography.bodyStrong,
                                             color = colors.textPrimary
                                         )
                                         Text(brk.reason, style = KairoTheme.typography.secondary, color = colors.textSecondary)
                                         val restNote = if (brk.restored && brk.restoredAt != null) {
-                                            " | Restored ${KairoFormatters.formatShortDate(Instant.ofEpochMilli(brk.restoredAt).atZone(ZoneId.systemDefault()).toLocalDate())}"
+                                            " \u00B7 Restored ${KairoFormatters.formatShortDate(Instant.ofEpochMilli(brk.restoredAt).atZone(ZoneId.systemDefault()).toLocalDate())}"
                                         } else ""
                                         Text(
                                             "${brk.actualCount} / ${brk.targetCount}$restNote",

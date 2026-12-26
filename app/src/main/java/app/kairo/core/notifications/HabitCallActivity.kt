@@ -109,7 +109,7 @@ class HabitCallActivity : ComponentActivity() {
 
         val app = applicationContext as KairoApplication
         setContent {
-            val prefs = app.container.currentPreferencesSnapshot()
+            val prefs by app.container.preferencesState.collectAsState()
             val liveHabit by if (isPreview) {
                 androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(null) }
             } else {
@@ -133,7 +133,7 @@ class HabitCallActivity : ComponentActivity() {
                 ((it - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0L)
             }
 
-            KairoTheme(darkTheme = true, userReducedMotion = prefs.reducedMotionOverride) {
+            KairoTheme(darkTheme = true, userReducedMotion = prefs?.reducedMotionOverride ?: false) {
                 LaunchedEffect(Unit) {
                     delay(45_000L)
                     stopRinging()
@@ -338,7 +338,7 @@ private fun IncomingHabitCallScreen(
             }
             if (metaParts.isNotEmpty()) {
                 Text(
-                    text = metaParts.joinToString(" | "),
+                    text = metaParts.joinToString(" \u00B7 "),
                     style = KairoTheme.typography.numericBadge,
                     color = if (minsRemaining != null && minsRemaining <= 30L) colors.accentSecondary else colors.textSecondary
                 )

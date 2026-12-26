@@ -340,17 +340,17 @@ fun InsightsScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("PATTERNS", style = KairoTheme.typography.metadata, color = colors.textMuted)
                             if (peakHourSummary != null) {
-                                PatternLine("Peak rhythm", peakHourSummary, colors.accentPrimary)
+                                PatternLine("Peak window", peakHourSummary, colors.accentPrimary)
                             }
                             if (widgetSharePct != null) {
-                                PatternLine("Home widget usage", "$widgetSharePct% done from widget", colors.statusCompleted)
+                                PatternLine("From widgets", "$widgetSharePct%", colors.statusCompleted)
                             }
                             if (bestWeekday != null) {
-                                PatternLine("Strongest weekday", KairoFormatters.dayShortLabel(bestWeekday), colors.textPrimary)
+                                PatternLine("Best day", KairoFormatters.dayShortLabel(bestWeekday), colors.textPrimary)
                             }
                             if (moodBreakdown.isNotEmpty()) {
                                 PatternLine(
-                                    "Top feelings",
+                                    "Moods",
                                     moodBreakdown.joinToString(", ") { "${it.key} (${it.value})" },
                                     colors.accentSecondary
                                 )
@@ -381,7 +381,7 @@ fun InsightsScreen(
                         }
                         val accent = colors.accentPrimary
                         val highlight = colors.accentSecondary
-                        val emptyTrack = colors.surfaceSecondary
+                        val emptyTrack = colors.surfaceSecondary.copy(alpha = 0.42f)
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -560,7 +560,7 @@ fun InsightsScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(eval.habit.name, style = KairoTheme.typography.bodyStrong, color = colors.textPrimary)
                                 Text(
-                                    "${eval.metrics.totalCompletions} done | ${eval.metrics.totalMissed} missed | Best ${KairoFormatters.formatStreakUnit(eval.metrics.longestStreak, eval.metrics.isWeeklyTargetHabit)}",
+                                    "${eval.metrics.totalCompletions} done \u00B7 ${eval.metrics.totalMissed} missed \u00B7 Best ${KairoFormatters.formatStreakUnit(eval.metrics.longestStreak, eval.metrics.isWeeklyTargetHabit)}",
                                     style = KairoTheme.typography.secondary,
                                     color = colors.textSecondary
                                 )
@@ -615,10 +615,10 @@ private fun shareMilestoneSummaryCard(
             strokeWidth = 6f
         }
 
-        canvas.drawText("KAIRO | $rangeLabel SNAPSHOT", 64f, 92f, titlePaint)
+        canvas.drawText("KAIRO \u00B7 $rangeLabel", 64f, 92f, titlePaint)
         canvas.drawText("$ratePct% Completion", 64f, 196f, heroPaint)
-        canvas.drawText("$completed completions | Best streak $bestStreakText", 64f, 268f, bodyPaint)
-        canvas.drawText("Top habit: $topHabitName | $widgetSharePct% from widget", 64f, 326f, bodyPaint)
+        canvas.drawText("$completed completions \u00B7 Best $bestStreakText", 64f, 268f, bodyPaint)
+        canvas.drawText("Top habit: $topHabitName \u00B7 $widgetSharePct% widget share", 64f, 326f, bodyPaint)
         canvas.drawLine(64f, 390f, width - 64f, 390f, accentPaint)
         canvas.drawText("Offline local habit tracking", 64f, 444f, bodyPaint)
 

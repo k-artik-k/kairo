@@ -71,6 +71,7 @@ import app.kairo.core.model.WidgetConfig
 import app.kairo.core.model.WidgetMode
 import app.kairo.core.model.WidgetShape
 import app.kairo.core.model.WidgetThemePreset
+import app.kairo.data.AppPreferences
 import app.kairo.data.HabitDraft
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -100,7 +101,8 @@ class WidgetConfigActivity : ComponentActivity() {
         val settingsRepo = app.container.settingsRepository
 
         setContent {
-            val prefs by settingsRepo.preferences.collectAsState(initial = app.container.currentPreferencesSnapshot())
+            val prefSnapshot by app.container.preferencesState.collectAsState()
+            val prefs = prefSnapshot ?: AppPreferences()
             val darkTheme = when (prefs.themeMode) {
                 AppThemeMode.DARK -> true
                 AppThemeMode.LIGHT -> false
@@ -159,7 +161,7 @@ class WidgetConfigActivity : ComponentActivity() {
                             }
                         }
                         loadedExisting = true
-                    } else if (config.habitId == null && activeHabits.isNotEmpty()) {
+                    } else if (config.widgetMode == WidgetMode.SINGLE_HABIT && config.habitId == null && activeHabits.isNotEmpty()) {
                         config = config.copy(habitId = activeHabits.first().habit.id)
                     }
                 }
@@ -204,11 +206,17 @@ class WidgetConfigActivity : ComponentActivity() {
                         ) {
                             WidgetPreviewCard(
                                 config = config,
-                                habitName = selectedHabitState?.habit?.name ?: "Habit",
+                                habitName = if (config.widgetMode == WidgetMode.SMART_FOCUS && selectedHabitState == null) {
+                                    "Auto Focus"
+                                } else {
+                                    selectedHabitState?.habit?.name ?: "Habit"
+                                },
                                 habitIconName = selectedHabitState?.habit?.iconName ?: "dumbbell",
                                 currentStreak = selectedHabitState?.metrics?.currentStreak ?: 0,
                                 status = if (previewDone) OccurrenceStatus.COMPLETED else OccurrenceStatus.AVAILABLE,
                                 previewSize = previewSize,
+                                isWeeklyTarget = selectedHabitState?.metrics?.isWeeklyTargetHabit ?: false,
+                                habitCue = selectedHabitState?.habit?.cue.orEmpty(),
                                 onPreviewToggleTap = { previewDone = !previewDone }
                             )
                             Row(
@@ -277,7 +285,7 @@ class WidgetConfigActivity : ComponentActivity() {
                                                             timezoneId = ZoneId.systemDefault().id
                                                         )
                                                     )
-                                                    config = config.copy(habitId = newId)
+                                                    config = config.copy(widgetMode = WidgetMode.SINGLE_HABIT, habitId = newId)
                                                     quickName = ""
                                                     showQuickCreate = false
                                                 }

@@ -33,6 +33,8 @@ object KairoAlarmScheduler {
     const val EXTRA_IS_SNOOZE = "extra_is_snooze"
     const val EXTRA_IS_CLOSE_NUDGE = "extra_is_close_nudge"
 
+    private val schedulerLock = Any()
+
     fun canScheduleExactAlarms(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -100,7 +102,7 @@ object KairoAlarmScheduler {
         context: Context,
         bundles: List<HabitBundle>,
         timeProvider: TimeProvider
-    ) {
+    ) = synchronized(schedulerLock) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val previousIds = prefs.getStringSet(KEY_REMINDER_IDS, emptySet()).orEmpty()
@@ -203,7 +205,7 @@ object KairoAlarmScheduler {
         reminderId: String,
         snoozeMinutes: Int,
         now: Instant
-    ) {
+    ) = synchronized(schedulerLock) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val triggerAt = now.plusSeconds(snoozeMinutes.coerceIn(1, 180) * 60L)
         val intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
@@ -224,7 +226,7 @@ object KairoAlarmScheduler {
         prefs.edit { putStringSet(KEY_SNOOZE_KEYS, existing) }
     }
 
-    fun cancelSnoozesForHabit(context: Context, habitId: String) {
+    fun cancelSnoozesForHabit(context: Context, habitId: String) = synchronized(schedulerLock) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val existing = prefs.getStringSet(KEY_SNOOZE_KEYS, emptySet()).orEmpty()

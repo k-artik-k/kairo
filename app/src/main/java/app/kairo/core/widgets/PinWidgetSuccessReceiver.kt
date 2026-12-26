@@ -18,7 +18,7 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class PendingPinWidgetDraft(
-    val habitId: String,
+    val habitId: String? = null,
     val preset: String,
     val backgroundColor: Long,
     val accentColor: Long,

@@ -323,7 +323,7 @@ fun WidgetStudioScreen(
                     Button(
                         onClick = {
                             val targetId = if (isSmartFocus) {
-                                availableHabits.firstOrNull()?.habit?.id ?: return@Button
+                                null
                             } else {
                                 selectedHabit?.habit?.id ?: return@Button
                             }
@@ -415,7 +415,7 @@ fun WidgetStudioScreen(
                                     color = colors.textPrimary
                                 )
                                 Text(
-                                    text = "#${w.androidWidgetId} | ${w.preset.displayName}",
+                                    text = "#${w.androidWidgetId} \u00B7 ${w.preset.displayName}",
                                     style = KairoTheme.typography.secondary,
                                     color = colors.textSecondary
                                 )

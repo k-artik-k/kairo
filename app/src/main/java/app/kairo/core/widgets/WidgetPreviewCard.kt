@@ -145,7 +145,7 @@ fun WidgetPreviewCard(
                                 val meta = buildList {
                                     if (config.showStreak) add(if (isWeeklyTarget) "${currentStreak}w" else "${currentStreak}d")
                                     if (config.showStatusLabel) add(statusLabel)
-                                }.joinToString(" | ")
+                                }.joinToString(" \u00B7 ")
                                 Text(
                                     text = meta,
                                     fontFamily = KairoSansFamily,

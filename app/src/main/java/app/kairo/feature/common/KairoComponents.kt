@@ -77,9 +77,12 @@ import app.kairo.core.designsystem.KairoMotion
 import app.kairo.core.designsystem.KairoSpacing
 import app.kairo.core.designsystem.KairoSwatchUtils
 import app.kairo.core.designsystem.KairoTheme
+import app.kairo.core.model.AuditEventType
+import app.kairo.core.model.CompletionSource
 import app.kairo.core.model.FrequencyType
 import app.kairo.core.model.HabitMetrics
 import app.kairo.core.model.HabitSchedule
+import app.kairo.core.model.HabitStatus
 import app.kairo.core.model.OccurrenceStatus
 import app.kairo.core.model.TimeWindow
 import app.kairo.core.scheduling.EvaluatedHabitState
@@ -681,5 +684,37 @@ object KairoFormatters {
         val mins = ((target - nowMillis) / 60_000L).coerceAtLeast(0L)
         if (mins > 180L) return null
         return if (mins < 60L) "Closes ${mins}m" else "Closes ${mins / 60}h ${mins % 60}m"
+    }
+
+    fun formatCompletionSource(source: CompletionSource, restored: Boolean = false): String = when (source) {
+        CompletionSource.WIDGET -> "Widget"
+        CompletionSource.APPLICATION -> "In app"
+        CompletionSource.NOTIFICATION -> "Notification"
+        CompletionSource.MANUAL_CORRECTION -> if (restored) "Restored" else "Manual"
+    }
+
+    fun formatHabitStatus(status: HabitStatus): String = when (status) {
+        HabitStatus.ACTIVE -> "Active"
+        HabitStatus.PAUSED -> "Paused"
+        HabitStatus.ARCHIVED -> "Archived"
+    }
+
+    fun formatAuditEventType(type: AuditEventType): String = when (type) {
+        AuditEventType.HABIT_CREATED -> "Created"
+        AuditEventType.HABIT_EDITED -> "Edited"
+        AuditEventType.HABIT_PAUSED -> "Paused"
+        AuditEventType.HABIT_RESUMED -> "Resumed"
+        AuditEventType.COMPLETION_ADDED -> "Completed"
+        AuditEventType.COMPLETION_UNDONE -> "Undone"
+        AuditEventType.OCCURRENCE_MISSED -> "Missed"
+        AuditEventType.OCCURRENCE_RESTORED -> "Restored"
+        AuditEventType.OCCURRENCE_EXCUSED -> "Excused"
+        AuditEventType.SCHEDULE_CHANGED -> "Schedule updated"
+        AuditEventType.MANUAL_CORRECTION -> "Manual entry"
+        AuditEventType.HABIT_ARCHIVED -> "Archived"
+        AuditEventType.HABIT_RESTORED_FROM_ARCHIVE -> "Unarchived"
+        AuditEventType.HABIT_DELETED -> "Deleted"
+        AuditEventType.BACKUP_EXPORTED -> "Backup exported"
+        AuditEventType.BACKUP_IMPORTED -> "Backup imported"
     }
 }

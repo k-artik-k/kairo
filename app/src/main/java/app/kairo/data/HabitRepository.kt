@@ -288,7 +288,7 @@ class HabitRepository(
                             habitId = id,
                             habitNameSnapshot = habit.name,
                             eventType = AuditEventType.HABIT_CREATED,
-                            details = "Created ${draft.frequencyType.name.lowercase().replace('_', ' ')} habit",
+                            details = "Created ${draft.frequencyType.displayLabel()} habit",
                             timestamp = nowMillis,
                             localDate = today
                         )
@@ -355,7 +355,7 @@ class HabitRepository(
                                 habitId = id,
                                 habitNameSnapshot = habit.name,
                                 eventType = AuditEventType.SCHEDULE_CHANGED,
-                                details = "Updated schedule to ${draft.frequencyType.name.lowercase().replace('_', ' ')}",
+                                details = "Updated schedule to ${draft.frequencyType.displayLabel()}",
                                 timestamp = nowMillis,
                                 localDate = today
                             )
@@ -1036,7 +1036,7 @@ class HabitRepository(
                 },
                 details = when {
                     restored -> "Restored missed occurrence on $date"
-                    else -> "Completed on $date via ${source.name.lowercase().replace('_', ' ')}"
+                    else -> "Completed on $date (${source.displayLabel()})"
                 },
                 timestamp = nowMillis,
                 localDate = nowMillis.let { java.time.Instant.ofEpochMilli(it).atZone(systemZone).toLocalDate() }

@@ -352,21 +352,21 @@ private fun HabitLibraryRow(
                     )
                     if (state.habit.status != HabitStatus.ACTIVE) {
                         Text(
-                            text = state.habit.status.name,
+                            text = KairoFormatters.formatHabitStatus(state.habit.status),
                             style = KairoTheme.typography.metadata,
                             color = colors.accentSecondary
                         )
                     }
                 }
                 Text(
-                    text = "$scheduleSummary | $windowSummary",
+                    text = "$scheduleSummary \u00B7 $windowSummary",
                     style = KairoTheme.typography.secondary,
                     color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${KairoFormatters.formatHabitMomentum(state.metrics)} | Best ${KairoFormatters.formatStreakUnit(state.metrics.longestStreak, state.metrics.isWeeklyTargetHabit)} | ${state.habit.category}",
+                    text = "${KairoFormatters.formatHabitMomentum(state.metrics)} \u00B7 Best ${KairoFormatters.formatStreakUnit(state.metrics.longestStreak, state.metrics.isWeeklyTargetHabit)} \u00B7 ${state.habit.category}",
                     style = KairoTheme.typography.numericBadge,
                     color = colors.accentPrimary
                 )

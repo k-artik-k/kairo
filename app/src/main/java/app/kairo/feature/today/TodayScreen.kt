@@ -258,7 +258,7 @@ fun TodayScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(tpl.title, style = KairoTheme.typography.cardTitle, color = colors.textPrimary)
                                 Text(
-                                    "${tpl.scheduleDesc} | ${tpl.windowDesc}",
+                                    "${tpl.scheduleDesc} \u00B7 ${tpl.windowDesc}",
                                     style = KairoTheme.typography.secondary,
                                     color = colors.textSecondary
                                 )
@@ -509,7 +509,7 @@ fun TodayScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${starter.scheduleDesc} | ${starter.windowDesc}", color = colors.textPrimary)
+                    Text("${starter.scheduleDesc} \u00B7 ${starter.windowDesc}", color = colors.textPrimary)
                     Text(starter.cueDesc, style = KairoTheme.typography.secondary, color = colors.textSecondary)
                 }
             },
@@ -659,7 +659,6 @@ private fun TodayHabitRow(
     val subtitleParts = buildList {
         if (closesNote != null) add(closesNote) else add(windowSummary)
         if (weeklyNote != null) add(weeklyNote)
-        if (streakNote != null) add(streakNote)
         if (cueLine.isNotBlank()) add(cueLine)
     }
 
@@ -690,7 +689,7 @@ private fun TodayHabitRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = subtitleParts.joinToString(" | "),
+                    text = subtitleParts.joinToString(" \u00B7 "),
                     style = KairoTheme.typography.secondary,
                     color = if (closesNote != null) colors.accentSecondary else colors.textSecondary,
                     maxLines = 1,
@@ -711,6 +710,15 @@ private fun TodayHabitRow(
                 }
             }
             Spacer(Modifier.width(KairoSpacing.xs))
+
+            if (streakNote != null) {
+                Text(
+                    text = streakNote,
+                    style = KairoTheme.typography.numericBadge,
+                    color = if (isDone) colors.statusCompleted else colors.textMuted,
+                    modifier = Modifier.padding(end = 4.dp)
+                )
+            }
 
             if (state.canUndoNow && state.canCompleteNow && state.activeActualCount > 0) {
                 IconButton(

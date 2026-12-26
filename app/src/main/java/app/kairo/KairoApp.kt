@@ -6,11 +6,12 @@ import android.content.ComponentName
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -61,6 +61,7 @@ import app.kairo.core.widgets.PinWidgetSuccessReceiver
 import app.kairo.core.widgets.WidgetPreviewCard
 import app.kairo.core.widgets.WidgetPreviewSize
 import app.kairo.core.widgets.WidgetStateMapper
+import app.kairo.data.AppPreferences
 import app.kairo.data.HabitDraft
 import app.kairo.data.ReminderDraft
 import app.kairo.data.TimeWindowDraft
@@ -96,9 +97,8 @@ fun KairoApp(
     deepLinkEvent: Pair<String, Long>?
 ) {
     val context = LocalContext.current
-    val prefs by container.settingsRepository.preferences.collectAsState(
-        initial = container.currentPreferencesSnapshot()
-    )
+    val prefSnapshot by container.preferencesState.collectAsState()
+    val prefs = prefSnapshot ?: AppPreferences()
     val evaluatedHabits by container.habitRepository.observeAllEvaluatedHabits().collectAsState(initial = emptyList())
     val bundles by container.habitRepository.observeAllBundles().collectAsState(initial = emptyList())
     val widgetConfigs by container.habitRepository.observeWidgetConfigs().collectAsState(initial = emptyList())
@@ -687,9 +687,10 @@ fun KairoApp(
                             isWeeklyTarget = bridgeHabit.metrics.isWeeklyTargetHabit,
                             habitCue = bridgeHabit.habit.cue
                         )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             listOf(
                                 WidgetThemePreset.LIME,

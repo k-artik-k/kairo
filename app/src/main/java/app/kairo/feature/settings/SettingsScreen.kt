@@ -7,10 +7,13 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,12 +22,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +56,7 @@ import app.kairo.core.backup.BackupRestoreMode
 import app.kairo.core.backup.KairoBackupManager
 import app.kairo.core.backup.KairoBackupPayload
 import app.kairo.core.designsystem.KairoButtonStyles
+import app.kairo.core.designsystem.KairoCornerRadius
 import app.kairo.core.designsystem.KairoSpacing
 import app.kairo.core.designsystem.KairoTheme
 import app.kairo.core.model.AppThemeMode
@@ -204,9 +210,10 @@ fun SettingsScreen(
             SectionHeader("APPEARANCE")
             Column(verticalArrangement = Arrangement.spacedBy(KairoSpacing.sm)) {
                 Text("Theme", style = KairoTheme.typography.bodyStrong, color = colors.textPrimary)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(KairoSpacing.xs)
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(KairoSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(KairoSpacing.xs)
                 ) {
                     AppThemeMode.entries.forEach { mode ->
                         KairoFilterPill(
@@ -239,15 +246,30 @@ fun SettingsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(KairoSpacing.sm)) {
                 Text("Week starts", style = KairoTheme.typography.bodyStrong, color = colors.textPrimary)
                 Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     DayOfWeek.entries.forEach { day ->
-                        KairoFilterPill(
-                            label = KairoFormatters.dayShortLabel(day),
-                            selected = preferences.defaultWeekStartDay == day,
-                            onClick = { onWeekStartChange(day) }
-                        )
+                        val selected = preferences.defaultWeekStartDay == day
+                        Surface(
+                            onClick = { onWeekStartChange(day) },
+                            modifier = Modifier.weight(1f).height(38.dp),
+                            shape = RoundedCornerShape(KairoCornerRadius.pill),
+                            color = if (selected) colors.textPrimary else androidx.compose.ui.graphics.Color.Transparent,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (selected) colors.textPrimary else colors.borderMuted
+                            )
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = KairoFormatters.dayShortLabel(day).take(2),
+                                    style = KairoTheme.typography.metadata,
+                                    color = if (selected) colors.background else colors.textSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -481,7 +503,7 @@ fun SettingsScreen(
                     Text("Exported ${KairoFormatters.formatShortDate(exportedDate)}", color = colors.textSecondary)
                     Text("${summary.habitCount} habits, ${summary.completionCount} completions", color = colors.textPrimary)
                     Text(
-                        "${summary.missedCount} missed | ${summary.restoredCount} restored | ${summary.streakBreakCount} breaks",
+                        "${summary.missedCount} missed \u00B7 ${summary.restoredCount} restored \u00B7 ${summary.streakBreakCount} breaks",
                         style = KairoTheme.typography.secondary,
                         color = colors.textSecondary
                     )

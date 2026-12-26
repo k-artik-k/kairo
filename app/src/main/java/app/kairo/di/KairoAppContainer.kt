@@ -13,10 +13,17 @@ import app.kairo.data.HabitRepository
 import app.kairo.data.KairoSyncListener
 import app.kairo.data.SettingsRepository
 import app.kairo.data.kairoSettingsDataStore
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
 
 class KairoAppContainer(private val context: Context) {
+
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val timeProvider: TimeProvider = SystemTimeProvider()
 
@@ -24,6 +31,14 @@ class KairoAppContainer(private val context: Context) {
 
     val settingsRepository: SettingsRepository by lazy {
         SettingsRepository(context.kairoSettingsDataStore)
+    }
+
+    val preferencesState: StateFlow<AppPreferences?> by lazy {
+        settingsRepository.preferences.stateIn(
+            scope = ioScope,
+            started = SharingStarted.Eagerly,
+            initialValue = null
+        )
     }
 
     val habitRepository: HabitRepository by lazy {
@@ -48,37 +63,39 @@ class KairoAppContainer(private val context: Context) {
 
     private val syncListener = object : KairoSyncListener {
         override suspend fun onHabitMutated(habitId: String, completedJustNow: Boolean) {
-            if (completedJustNow) {
-                KairoNotificationHelper.dismissHabitNotification(context, habitId)
-                KairoAlarmScheduler.cancelSnoozesForHabit(context, habitId)
+            withContext(Dispatchers.IO) {
+                if (completedJustNow) {
+                    KairoNotificationHelper.dismissHabitNotification(context, habitId)
+                    KairoAlarmScheduler.cancelSnoozesForHabit(context, habitId)
+                }
+                KairoWidgetUpdater.updateAllWidgets(context)
+                val bundles = habitRepository.getAllBundles()
+                KairoAlarmScheduler.rescheduleAll(context, bundles, timeProvider)
             }
-            KairoWidgetUpdater.updateAllWidgets(context)
-            val bundles = habitRepository.getAllBundles()
-            KairoAlarmScheduler.rescheduleAll(context, bundles, timeProvider)
         }
 
         override suspend fun onAllWidgetsAndAlarmsRefreshNeeded() {
-            KairoWidgetUpdater.updateAllWidgets(context)
-            val bundles = habitRepository.getAllBundles()
-            KairoAlarmScheduler.rescheduleAll(context, bundles, timeProvider)
+            withContext(Dispatchers.IO) {
+                KairoWidgetUpdater.updateAllWidgets(context)
+                val bundles = habitRepository.getAllBundles()
+                KairoAlarmScheduler.rescheduleAll(context, bundles, timeProvider)
+            }
         }
     }
 
     suspend fun reconcileAndRefreshAll() {
-        val changedHabits = habitRepository.reconcileExpiredOccurrences()
-        for (habitId in changedHabits) {
-            val eval = habitRepository.getEvaluatedHabit(habitId)
-            if (eval != null && eval.activeStatus != app.kairo.core.model.OccurrenceStatus.AVAILABLE) {
-                KairoNotificationHelper.dismissHabitNotification(context, habitId)
+        withContext(Dispatchers.IO) {
+            val changedHabits = habitRepository.reconcileExpiredOccurrences()
+            for (habitId in changedHabits) {
+                val eval = habitRepository.getEvaluatedHabit(habitId)
+                if (eval != null && eval.activeStatus != app.kairo.core.model.OccurrenceStatus.AVAILABLE) {
+                    KairoNotificationHelper.dismissHabitNotification(context, habitId)
+                }
             }
+            habitRepository.refreshClockTick()
+            KairoWidgetUpdater.updateAllWidgets(context)
+            val bundles = habitRepository.getAllBundles()
+            KairoAlarmScheduler.rescheduleAll(context, bundles, timeProvider)
         }
-        habitRepository.refreshClockTick()
-        KairoWidgetUpdater.updateAllWidgets(context)
-        val bundles = habitRepository.getAllBundles()
-        KairoAlarmScheduler.rescheduleAll(context, bundles, timeProvider)
-    }
-
-    fun currentPreferencesSnapshot(): AppPreferences {
-        return runBlocking { settingsRepository.preferences.first() }
     }
 }

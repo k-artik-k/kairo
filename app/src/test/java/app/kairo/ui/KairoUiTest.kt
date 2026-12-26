@@ -70,7 +70,7 @@ class KairoUiTest {
             }
         }
         composeRule.onNodeWithText("Start your first ritual").assertIsDisplayed()
-        composeRule.onNodeWithText("Daily | 4:00 AM - 7:00 AM").performClick()
+        composeRule.onNodeWithText("Daily \u00B7 4:00 AM - 7:00 AM").performClick()
         composeRule.onNodeWithText("Create").performClick()
         assertEquals("gym", quickCreated)
     }
@@ -251,6 +251,6 @@ class KairoUiTest {
             }
         }
         composeRule.onNodeWithText("Streak Breaks").performClick()
-        composeRule.onNodeWithText("Deep Work | Dec 21, 2026").assertIsDisplayed()
+        composeRule.onNodeWithText("Deep Work \u00B7 Dec 21, 2026").assertIsDisplayed()
     }
 }
